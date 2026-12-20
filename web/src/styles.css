@@ -878,3 +878,15 @@ select {
 .turn.event {
   animation: event-in 0.35s ease;
 }
+
+/* Chotu TTS word highlight, like karaoke lyrics. */
+.speech-word {
+  border-radius: 4px;
+  transition: background-color 0.08s linear, color 0.08s linear;
+}
+
+.speech-word.current {
+  background: #2f8f86;
+  color: #f4fffd;
+  box-shadow: 0 0 0 1px rgba(94, 234, 212, 0.25);
+}

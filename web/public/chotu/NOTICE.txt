@@ -1,0 +1,8 @@
+Chotu TTS v0.3 engine (browser worker bundle)
+Source: https://github.com/KingNish24/chotu-tts
+Model: https://huggingface.co/KingNish/Chotu-TTS-v0.3
+License: Apache-2.0 (see LICENSE.chotu-tts)
+
+The worker bundle also includes onnxruntime-web.
+Source: https://github.com/microsoft/onnxruntime
+License: MIT (see LICENSE.onnxruntime-web)

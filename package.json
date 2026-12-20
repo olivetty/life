@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Four minds at one table: a 3D debate with voices, surprise events, DeepSeek Flash or local Gemma 3 in the browser, and a WASM meeting kernel.",
+  "description": "Four minds at one table: a 3D debate with Chotu TTS voices, surprise events, DeepSeek Flash or local Gemma 3 in the browser, and a WASM meeting kernel.",
   "license": "MIT",
   "scripts": {
     "build:kernel": "node tools/build-wasm.mjs",

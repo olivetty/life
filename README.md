@@ -8,7 +8,7 @@
 
 Four simple people sit at a round table and debate a question in English. Each one has a different temperament, and the chair opens the meeting, names the real disagreement, and closes with a conclusion. You see them in a clean 3D room with speech bubbles above their heads and the full transcript in a panel beside the table.
 
-You can watch a recorded meeting without a key, or start a live one on your own topic. Live has two engines: DeepSeek Flash through its API, or Gemma 3 1B running locally in the browser on WebGPU. Every character can speak with a different browser voice, and random surprise events can change the course of each round. The turn order, roles, and budget are held by a meeting kernel written in Rust and compiled to WebAssembly.
+You can watch a recorded meeting without a key, or start a live one on your own topic. Live has two engines: DeepSeek Flash through its API, or Gemma 3 1B running locally in the browser on WebGPU. Every character speaks with a different Chotu TTS voice, with word-level highlighting, and random surprise events can change the course of each round. The turn order, roles, and budget are held by a meeting kernel written in Rust and compiled to WebAssembly.
 
 ## The four minds
 
@@ -30,15 +30,15 @@ transcript, voices, engine    --reply-->   prompts, meeting state
         |
         +-- dialogue.worker.js  -> DeepSeek Flash (English, API or BYOK)
         +-- webllm.worker.js    -> Gemma 3 1B (English, WebGPU, local)
-        +-- speechSynthesis     -> per-character voices in the browser
+        +-- chotu-worker.js     -> local Chotu TTS, per-character voices
 ```
 
 - **The WASM kernel** (`wasm/`) holds the four roles, the meeting schedule, transcript, and token budget, and builds the messages for the model. It does not call the model. A `next_turn` call returns the speaker, the JSON request, and metadata; `add_message` records the reply.
 - **The 3D scene** (`web/src/scene.js`) is built from Three.js primitives: a round table, chairs, a warm room, and four simple people with heads, hair, eyes, and arms resting on the table. Names and speech bubbles are DOM nodes pinned to points in the scene with `CSS2DRenderer`.
-- **The main thread** (`web/src/main.js`) plays the recording, runs the live meeting, chooses the engine, fills the transcript, manages voices, draws surprise events, and handles the key dialog. For the local engine it builds a shorter English prompt.
+- **The main thread** (`web/src/main.js`) plays the recording, runs the live meeting, chooses the engine, fills the transcript, drives Chotu TTS and its word-level highlight, draws surprise events, and handles the key dialog. For the local engine it builds a shorter English prompt.
 - **The DeepSeek worker** (`web/src/dialogue.worker.js`) sends one request at a time. In local development it goes through the Vite proxy, which holds the key. On a static host it talks directly to `api.deepseek.com` with the key entered in the page.
 - **The local worker** (`web/src/webllm.worker.js`) runs WebLLM off the main thread. One Gemma 3 1B model is loaded once and plays the four roles in turn, with separate prompts and history.
-- **Speech** uses the browser's Web Speech API. Each character gets a different voice when one is available, with its own pitch and rate. English voices are used first.
+- **Speech** uses Chotu TTS v0.3 in a Web Worker. The model is a 0.97 MB ONNX network; the worker downloads it from Hugging Face and runs it on CPU with onnxruntime-web. Each character has a different voice, and the worker returns word timings that light up the current word in the speech bubble and the transcript.
 
 ### The budget and the prompts
 
@@ -50,11 +50,15 @@ The recorded conversation in `web/src/data/demo-transcript.json` was produced by
 
 ### Voice
 
-The meeting can be read aloud with `speechSynthesis`, in the browser. We do not run our own TTS service; the text goes to the browser's speech engine. Some Google voices are online, so the text can leave the machine there. The local model never receives the key.
+The characters speak through **Chotu TTS v0.3**, a tiny open-source TTS model by KingNish. It runs locally in a Web Worker using onnxruntime-web and WASM, not through a remote TTS API. The model and its eight English voices are Apache-2.0; the worker bundle and the onnxruntime-web license are kept in `web/public/chotu/`.
 
-The available voices are the ones installed in the browser and system. English voices are preferred. When there are fewer than four English voices, the remaining seats use other available voices or a different pitch and rate. Without an English voice at all, the app still speaks with whatever voice is available. On the Chrome used during development there was no Romanian voice; the English mode now has its own voices.
-
-In Live, speech starts automatically and can be turned off from **Voice** in the transcript header. In Recorded, it is off by default; turn it on from the same button. If you pause a recorded line, its voice can finish while the replay waits.
+- The first use downloads the 0.97 MB model from Hugging Face, the vocabulary, the voice vectors, and the onnxruntime-web runtime. Later runs use the browser cache.
+- Four of the eight voices are assigned to the four seats: Vera, Milo, Sana, and Orin. The voice change is audible and consistent for the whole meeting.
+- After generation, the worker sends the full audio and a list of word timings. While the audio plays, the current word is highlighted in the speech bubble and in the active transcript line. The highlight follows the audio clock, not a timer.
+- In Live, the voice starts automatically once the user clicks **Start discussion**. In Recorded, it is off by default; click **Voice** in the transcript header to turn it on. If you pause a line and resume, the line is spoken again from its start.
+- With voice on, the recorded replay waits for the audio to finish before moving to the next speaker. The text stays on screen for the whole line. With voice off, the old reading timer is used.
+- On this machine, the whole worker pipeline was verified from the local dev server. The first live line produced a voice with word highlighting before the next speaker was allowed to start.
+- If the browser cannot start a worker or playback, the voice button reports an error. A real user gesture is required before the browser will emit audio; the Start/Voice click provides it.
 
 ### Surprise events
 
@@ -123,6 +127,8 @@ web/src/
   dialogue.worker.js   one DeepSeek Flash request
   webllm.worker.js     WebLLM handler for local Gemma 3
   data/demo-transcript.json       the recorded English meeting
+web/public/chotu-worker.js   Chotu TTS engine (Apache-2.0, built worker)
+web/public/chotu/            license notices for Chotu TTS and onnxruntime-web
 web/index.html         the panel, transcript, and key dialog
 tools/
   build-wasm.mjs       cargo build + copy kernel.wasm
@@ -136,14 +142,14 @@ docs/banner.svg
 
 The first version of the project was a four-colour Game of Life on a living 3D board. Its files are kept in `archive/game-of-life/` and `sim-wasm/`; the main page does not load them.
 
-The roundtable was first written in English, then translated to Romanian, and is now English again. The earlier English kernel and transcript are in `archive/roundtable-en/`. The Romanian generation, with the current TTS and surprise events but Romanian UI text, is in `archive/roundtable-ro/`; the file `web/src/data/demo-transcript-ro.json` is also still there. It is not loaded by the main page. Git keeps the full history.
+The roundtable was first written in English, then translated to Romanian, and is now English again. The earlier English kernel and transcript are in `archive/roundtable-en/`. The Romanian generation, with its own Romanian UI text, is in `archive/roundtable-ro/`; the file `web/src/data/demo-transcript-ro.json` is also still there. It is not loaded by the main page. Git keeps the full history.
 
 ## Limitations
 
 - The characters are built from simple shapes, with small animations. They are not sculpted models.
 - Live replies are generated and can contain mistakes or awkward phrasing.
 - Live with DeepSeek needs a key. The local mode needs no key but requires WebGPU and downloads about 700 MB.
-- The voice depends on the voices installed in the browser. Without an English voice, English text is read with another available voice and an imperfect accent.
+- Chotu TTS v0.3 is English-only. It downloads its small model and the onnxruntime-web runtime on first use. The engine has eight voices; the four seats use a fixed set of four.
 - The app does not yet choose a language or a cast of personalities; the four roles are fixed. Surprise events are only in Live, not in the recorded meeting.
 - There is no account, save, or history between visits.
 - The 160-token budget is for the answer; prompts are billed separately by the API. With the local model, generation time takes the place of cost, and the cap could be lowered per turn type.
@@ -163,6 +169,8 @@ The roundtable was first written in English, then translated to Romanian, and is
 - [DeepSeek](https://www.deepseek.com/) for the Flash API.
 - [WebLLM](https://github.com/mlc-ai/web-llm) and MLC for local inference.
 - [Gemma 3 1B](https://huggingface.co/google/gemma-3-1b-it) by Google, used in local mode.
+- [Chotu TTS](https://github.com/KingNish24/chotu-tts) v0.3 by KingNish, Apache-2.0, used for the voices and word timings.
+- [onnxruntime-web](https://github.com/microsoft/onnxruntime), bundled in the Chotu worker, MIT.
 - Instrument Serif, Instrument Sans, and IBM Plex Mono via [Fontsource](https://fontsource.org/).
 - John Conway for Game of Life, the experiment in the first version.
 

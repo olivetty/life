@@ -414,6 +414,7 @@ export function createStage({ canvas, stageEl, manifest }) {
       accent,
       labelEl: el,
       bubbleEl: bubble,
+      wordSpans: null,
       roleEl: role,
       energy: 0,
       phase: index * 1.6,
@@ -435,7 +436,10 @@ export function createStage({ canvas, stageEl, manifest }) {
       const active = person.id === id;
       person.bubbleEl.hidden = !active;
       person.labelEl.classList.toggle("speaking", active);
-      if (active) person.bubbleEl.textContent = text;
+      if (active) {
+        person.bubbleEl.textContent = text;
+        person.wordSpans = null;
+      }
     }
   }
 
@@ -444,6 +448,36 @@ export function createStage({ canvas, stageEl, manifest }) {
     for (const person of people) {
       person.bubbleEl.hidden = true;
       person.labelEl.classList.remove("speaking");
+      person.wordSpans = null;
+    }
+  }
+
+  function setBubbleSegments(id, segments) {
+    if (activeId !== id) return;
+    const person = people.find((entry) => entry.id === id);
+    if (!person) return;
+    person.bubbleEl.replaceChildren();
+    const spans = new Map();
+    for (const segment of segments) {
+      if (segment.wordIndex >= 0) {
+        const span = document.createElement("span");
+        span.className = "speech-word";
+        span.dataset.wordIndex = String(segment.wordIndex);
+        span.textContent = segment.text;
+        spans.set(segment.wordIndex, span);
+        person.bubbleEl.append(span);
+      } else {
+        person.bubbleEl.append(document.createTextNode(segment.text));
+      }
+    }
+    person.wordSpans = spans;
+  }
+
+  function highlightBubbleWord(id, wordIndex) {
+    const person = people.find((entry) => entry.id === id);
+    if (!person?.wordSpans) return;
+    for (const [index, span] of person.wordSpans) {
+      span.classList.toggle("current", index === wordIndex);
     }
   }
 
@@ -521,5 +555,7 @@ export function createStage({ canvas, stageEl, manifest }) {
     showBubble,
     clearBubbles,
     setRoles,
+    setBubbleSegments,
+    highlightBubbleWord,
   };
 }

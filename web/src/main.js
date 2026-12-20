@@ -56,18 +56,31 @@ const LOCAL_TOPIC_DEFAULT = "What would make a city better?";
 const LOCAL_TOPIC_PLACEHOLDER = "What should the four minds discuss?";
 const hasWebGPU = typeof navigator !== "undefined" && Boolean(navigator.gpu);
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-const speechSupported =
-  typeof window !== "undefined" &&
-  "speechSynthesis" in window &&
-  typeof SpeechSynthesisUtterance !== "undefined";
+const speechSupported = typeof Worker !== "undefined" && typeof Audio !== "undefined";
+const CHOTU_MODEL_ID = "chotu_tts_v0_3";
+const CHOTU_VOICE_IDS = ["af_heart", "bm_lewis", "bf_emma", "am_fenrir"];
 
 let ttsEnabled = false;
 let ttsPreferenceSet = false;
-let ttsVoices = [];
 let activeSpeech = null;
-let currentUtterance = null;
-let speechResolve = null;
 let userHasInteracted = false;
+
+let chotuWorker = null;
+let chotuLoadPromise = null;
+let chotuLoadResolve = null;
+let chotuLoadReject = null;
+let chotuReady = false;
+let chotuLoadError = null;
+let chotuError = null;
+let chotuProgress = "";
+let chotuRequestToken = 0;
+let chotuPending = null;
+let chotuAudio = null;
+let chotuAudioUrl = null;
+let chotuTimings = [];
+let chotuCurrentWord = -1;
+let chotuWordRaf = 0;
+let speechDisplay = null;
 
 // The local Gemma model does better with short, direct instructions in English.
 // The wasm kernel still owns the schedule and the roles; the local prompt only
@@ -90,12 +103,6 @@ const LOCAL_DIRECTIVES = {
     "Close with exactly three short lines: Strongest point: ..., Sharpest disagreement: ..., Open question: ...",
 };
 
-function refreshVoices() {
-  if (!speechSupported) return;
-  ttsVoices = speechSynthesis.getVoices();
-  updateVoiceButton();
-}
-
 function updateVoiceButton() {
   if (!voiceToggleEl) return;
   if (!speechSupported) {
@@ -103,61 +110,307 @@ function updateVoiceButton() {
     return;
   }
   voiceToggleEl.hidden = false;
-  voiceToggleEl.textContent = ttsEnabled ? "Voice: on" : "Voice: off";
+  const loading = ttsEnabled && !chotuReady && !chotuLoadError;
+  let label = ttsEnabled ? "Voice: on" : "Voice: off";
+  if (ttsEnabled && (chotuLoadError || chotuError)) label = "Voice: error";
+  else if (loading) label = "Voice: loading";
+  voiceToggleEl.textContent = label;
   voiceToggleEl.setAttribute("aria-pressed", String(ttsEnabled));
-  const englishVoices = ttsVoices.filter((voice) => voice.lang.toLowerCase().startsWith("en"));
-  voiceToggleEl.title = englishVoices.length
-    ? "Voice via speechSynthesis. English voices are used first; each character gets a different voice or tone."
-    : "Voice via speechSynthesis. No English voice is installed; the app uses the voices that are available.";
+  voiceToggleEl.setAttribute("aria-busy", String(loading));
+  const details = ["Chotu TTS v0.3, local in the browser."];
+  if (chotuLoadError || chotuError) details.push(`Error: ${chotuLoadError || chotuError}`);
+  else if (loading) details.push(chotuProgress || "Loading the voice model...");
+  else if (chotuReady) details.push("Four different voices are used for the four seats.");
+  else details.push("Turn it on to load the voice model.");
+  voiceToggleEl.title = details.join(" ");
 }
 
-function chooseSpeechVoice(personaId) {
-  if (!ttsVoices.length) return null;
-  const english = ttsVoices.filter((voice) => voice.lang.toLowerCase().startsWith("en"));
-  const rest = ttsVoices.filter((voice) => !voice.lang.toLowerCase().startsWith("en"));
-  const pool = [...english, ...rest];
-  return pool[personaId % pool.length] ?? pool[0] ?? null;
+function ensureChotu() {
+  if (chotuReady && chotuWorker) return Promise.resolve();
+  if (chotuLoadPromise) return chotuLoadPromise;
+  if (!speechSupported) return Promise.reject(new Error("Chotu TTS is not available in this browser."));
+  chotuLoadError = null;
+  chotuProgress = "Starting the voice engine...";
+  if (chotuWorker) {
+    try {
+      chotuWorker.terminate();
+    } catch {
+      // nothing to clean up
+    }
+    chotuWorker = null;
+  }
+  const worker = new Worker(new URL("chotu-worker.js", document.baseURI), { type: "module" });
+  chotuWorker = worker;
+  worker.onmessage = handleChotuMessage;
+  worker.onerror = (event) => {
+    const error = new Error(event.message || "The Chotu TTS worker failed.");
+    chotuLoadError = error.message;
+    chotuReady = false;
+    chotuWorker = null;
+    if (chotuLoadReject) {
+      const reject = chotuLoadReject;
+      chotuLoadReject = null;
+      chotuLoadResolve = null;
+      chotuLoadPromise = null;
+      reject(error);
+    }
+    settleChotuPending(error);
+    updateVoiceButton();
+  };
+  chotuLoadPromise = new Promise((resolve, reject) => {
+    chotuLoadResolve = resolve;
+    chotuLoadReject = reject;
+  });
+  worker.postMessage({ type: "load", modelId: CHOTU_MODEL_ID });
+  updateVoiceButton();
+  return chotuLoadPromise;
 }
 
-function finishSpeech(utterance) {
-  if (currentUtterance !== utterance) return;
-  currentUtterance = null;
-  const resolve = speechResolve;
-  speechResolve = null;
-  if (resolve) resolve();
+function handleChotuMessage(event) {
+  const message = event.data;
+  if (!message || typeof message !== "object") return;
+  const status = message.status;
+  if (status === "ready") {
+    chotuReady = true;
+    chotuLoadError = null;
+    chotuError = null;
+    chotuProgress = "";
+    if (chotuLoadResolve) {
+      const resolve = chotuLoadResolve;
+      chotuLoadResolve = null;
+      chotuLoadReject = null;
+      chotuLoadPromise = null;
+      resolve();
+    }
+    updateVoiceButton();
+    return;
+  }
+  if (status === "loading" || status === "download_progress") {
+    chotuProgress = typeof message.text === "string" ? message.text : "";
+    if (chotuLoadPromise) updateVoiceButton();
+    return;
+  }
+  if (status === "error") {
+    const error = new Error(message.error || "Chotu TTS failed.");
+    chotuError = error.message;
+    if (!chotuReady && chotuLoadReject) {
+      chotuLoadError = error.message;
+      const reject = chotuLoadReject;
+      chotuLoadReject = null;
+      chotuLoadResolve = null;
+      chotuLoadPromise = null;
+      reject(error);
+    }
+    settleChotuPending(error);
+    updateVoiceButton();
+    return;
+  }
+  if (status === "generating_start") {
+    if (chotuPending) chotuPending.genId = message.genId;
+    return;
+  }
+  if (status === "complete") {
+    const pending = chotuPending;
+    if (!pending || (pending.genId != null && message.genId != null && pending.genId !== message.genId)) {
+      if (message.audio) URL.revokeObjectURL(message.audio);
+      return;
+    }
+    startChotuAudio(pending, message);
+  }
+}
+
+function stopChotuAudio() {
+  if (chotuWordRaf) {
+    cancelAnimationFrame(chotuWordRaf);
+    chotuWordRaf = 0;
+  }
+  if (chotuAudio) {
+    chotuAudio.pause();
+    chotuAudio.src = "";
+    chotuAudio = null;
+  }
+  if (chotuAudioUrl) {
+    URL.revokeObjectURL(chotuAudioUrl);
+    chotuAudioUrl = null;
+  }
+  chotuTimings = [];
+  chotuCurrentWord = -1;
+  clearSpeechHighlight();
+}
+
+function settleChotuPending(error = null) {
+  const pending = chotuPending;
+  chotuPending = null;
+  stopChotuAudio();
+  if (error) {
+    chotuError = error.message || String(error);
+    updateVoiceButton();
+  }
+  if (pending?.resolve) pending.resolve();
 }
 
 function cancelSpeech() {
-  if (!speechSupported) return;
-  const resolve = speechResolve;
-  speechResolve = null;
-  currentUtterance = null;
-  if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
-  if (resolve) resolve();
+  chotuRequestToken += 1;
+  if (chotuWorker && chotuPending) {
+    try {
+      chotuWorker.postMessage({ type: "stop" });
+    } catch {
+      // the worker may already be gone
+    }
+  }
+  const pending = chotuPending;
+  chotuPending = null;
+  stopChotuAudio();
+  if (pending?.resolve) pending.resolve();
 }
 
-// Voices per persona and language. The browser's voice list decides what is
-// available; pitch and rate keep the four speakers distinct even when the
-// system only offers a few voices.
-function speakText(text, personaId) {
-  activeSpeech = { text, speaker: personaId };
-  if (!speechSupported || !ttsEnabled || !text || text === "…") return null;
-  if (!userHasInteracted || !ttsVoices.length) return null;
-  cancelSpeech();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "en-US";
-  const voice = chooseSpeechVoice(personaId);
-  if (voice) utterance.voice = voice;
-  utterance.pitch = [1.05, 0.82, 1.12, 0.9][personaId % 4];
-  utterance.rate = [1.0, 0.94, 1.06, 0.9][personaId % 4];
-  utterance.volume = 0.95;
-  currentUtterance = utterance;
-  const promise = new Promise((resolve) => {
-    speechResolve = resolve;
+function buildSpeechSegments(text, timings) {
+  if (!Array.isArray(timings) || timings.length === 0) return [{ text, wordIndex: -1 }];
+  const segments = [];
+  let cursor = 0;
+  timings.forEach((timing, index) => {
+    if (!timing || typeof timing !== "object") return;
+    const start = Math.max(cursor, Math.min(text.length, Math.max(0, Number(timing.charStart) || 0)));
+    const end = Math.max(start, Math.min(text.length, Number(timing.charEnd) || start));
+    if (start > cursor) segments.push({ text: text.slice(cursor, start), wordIndex: -1 });
+    if (end > start) segments.push({ text: text.slice(start, end), wordIndex: index });
+    cursor = Math.max(cursor, end);
   });
-  utterance.onend = () => finishSpeech(utterance);
-  utterance.onerror = () => finishSpeech(utterance);
-  speechSynthesis.speak(utterance);
+  if (cursor < text.length) segments.push({ text: text.slice(cursor), wordIndex: -1 });
+  return segments.filter((segment) => segment.text.length > 0);
+}
+
+function wordIndexAt(time) {
+  let current = -1;
+  for (let i = 0; i < chotuTimings.length; i += 1) {
+    if (time >= chotuTimings[i].start) current = i;
+    else break;
+  }
+  return current;
+}
+
+function highlightSpeechWord(index) {
+  if (chotuCurrentWord === index) return;
+  chotuCurrentWord = index;
+  if (!speechDisplay) return;
+  stage.highlightBubbleWord(speechDisplay.speaker, index);
+  if (speechDisplay.transcriptSpans) {
+    for (const [wordIndex, span] of speechDisplay.transcriptSpans) {
+      span.classList.toggle("current", wordIndex === index);
+    }
+  }
+}
+
+function clearSpeechHighlight() {
+  if (!speechDisplay) return;
+  stage.highlightBubbleWord(speechDisplay.speaker, -1);
+  if (speechDisplay.transcriptSpans) {
+    for (const span of speechDisplay.transcriptSpans.values()) span.classList.remove("current");
+  }
+}
+
+function applySpeechDisplay(speaker, text, timings) {
+  if (!speechDisplay || speechDisplay.speaker !== speaker || speechDisplay.text !== text) return;
+  const segments = buildSpeechSegments(text, timings);
+  speechDisplay.segments = segments;
+  stage.setBubbleSegments(speaker, segments);
+  const item = speechDisplay.transcriptItem;
+  if (!item) return;
+  const container = item.querySelector(".turn-text");
+  if (!container) return;
+  container.replaceChildren();
+  const spans = new Map();
+  for (const segment of segments) {
+    if (segment.wordIndex >= 0) {
+      const span = document.createElement("span");
+      span.className = "speech-word";
+      span.dataset.wordIndex = String(segment.wordIndex);
+      span.textContent = segment.text;
+      spans.set(segment.wordIndex, span);
+      container.append(span);
+    } else {
+      container.append(document.createTextNode(segment.text));
+    }
+  }
+  speechDisplay.transcriptSpans = spans;
+}
+
+function startChotuAudio(pending, message) {
+  stopChotuAudio();
+  chotuTimings = Array.isArray(message.wordTimings) ? message.wordTimings : [];
+  chotuCurrentWord = -1;
+  applySpeechDisplay(pending.speaker, pending.text, chotuTimings);
+  const audio = new Audio(message.audio);
+  chotuAudio = audio;
+  chotuAudioUrl = message.audio;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    stopChotuAudio();
+    if (chotuPending === pending) chotuPending = null;
+    pending.resolve();
+  };
+  audio.addEventListener("ended", finish, { once: true });
+  audio.addEventListener(
+    "error",
+    () => {
+      chotuError = "Audio playback failed.";
+      updateVoiceButton();
+      finish();
+    },
+    { once: true },
+  );
+  audio.play().catch((error) => {
+    chotuError = error instanceof Error ? error.message : "Audio playback was blocked.";
+    updateVoiceButton();
+    finish();
+  });
+  const tick = () => {
+    if (chotuAudio !== audio) return;
+    if (!audio.paused) highlightSpeechWord(wordIndexAt(audio.currentTime));
+    chotuWordRaf = requestAnimationFrame(tick);
+  };
+  chotuWordRaf = requestAnimationFrame(tick);
+  highlightSpeechWord(wordIndexAt(0));
+}
+
+function speakText(text, personaId, options = {}) {
+  activeSpeech = { text, speaker: personaId };
+  const previous = speechDisplay;
+  cancelSpeech();
+  speechDisplay = {
+    speaker: personaId,
+    transcriptItem:
+      options.transcriptItem ??
+      (previous?.speaker === personaId && previous.text === text ? previous.transcriptItem : null),
+    text,
+    segments: null,
+    transcriptSpans: null,
+  };
+  if (!speechSupported || !ttsEnabled || !text || text === "…") return null;
+  if (!userHasInteracted) return null;
+  chotuError = null;
+  const token = chotuRequestToken;
+  const promise = new Promise((resolve) => {
+    chotuPending = { token, resolve, speaker: personaId, text, genId: null };
+  });
+  ensureChotu()
+    .then(() => {
+      if (chotuPending?.token !== token || !ttsEnabled) return;
+      chotuWorker.postMessage({
+        type: "generate",
+        modelId: CHOTU_MODEL_ID,
+        text,
+        voice: CHOTU_VOICE_IDS[personaId % CHOTU_VOICE_IDS.length] ?? CHOTU_VOICE_IDS[0],
+        speed: 1,
+        numDecLoops: 4,
+      });
+    })
+    .catch((error) => {
+      if (chotuPending?.token === token) settleChotuPending(error);
+    });
+  updateVoiceButton();
   return promise;
 }
 
@@ -165,7 +418,70 @@ function unlockSpeech(event) {
   if (userHasInteracted) return;
   if (event?.target instanceof Element && event.target.closest("#voice-toggle")) return;
   userHasInteracted = true;
-  if (ttsEnabled && activeSpeech) speakText(activeSpeech.text, activeSpeech.speaker);
+  if (!ttsEnabled || !activeSpeech) return;
+  if (mode === "recorded") {
+    if (recordedPlaying) {
+      recordedTurnToken += 1;
+      clearRecordedTimer();
+      cancelSpeech();
+      startRecordedTurnPlayback(recordedTurnToken);
+    }
+    return;
+  }
+  speakText(activeSpeech.text, activeSpeech.speaker);
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function looksLikeDirectAddress(remainder) {
+  const start = remainder.trim().toLowerCase();
+  if (!start) return false;
+  // "Sana, how do we pay for this?" is a real direct address. "Sana, she is
+  // explaining why..." is the local model writing another actor's line.
+  return !/^(he|she|they|it|the|this|that|there|one|someone|everyone|another|milo|vera|sana|orin)\b/.test(start);
+}
+
+function cleanSpeakerReply(raw, speakerId, eventText = null) {
+  let text = cleanCopy(raw).trim();
+  if (!text) return "";
+  if (eventText) {
+    text = text.split(`Surprise event: ${eventText}`).join(" ");
+    text = text.split(eventText).join(" ");
+  }
+  const ownName = demo.agents.find((agent) => agent.id === speakerId)?.name ?? "";
+  const otherNames = demo.agents.map((agent) => agent.name).filter((name) => name && name !== ownName);
+  if (ownName) {
+    text = text.replace(new RegExp(`^\\s*${escapeRegExp(ownName)}\\s*:\\s*`, "i"), "");
+  }
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[-*•]\s*/, "").trim())
+    .filter(Boolean);
+  const kept = [];
+  for (const line of lines) {
+    if (/surprise event|new development|unexpected development/i.test(line)) continue;
+    if (/^(reply in|write only|you are |do not |react to|stay in character|output only)/i.test(line)) continue;
+    if (otherNames.some((name) => new RegExp(`^${escapeRegExp(name)}\\s*:\\s*`, "i").test(line))) break;
+    const addressed = otherNames.find((name) =>
+      new RegExp(`^${escapeRegExp(name)}\\s*,\\s*(.+)$`, "i").test(line),
+    );
+    if (addressed) {
+      const remainder = line.replace(new RegExp(`^${escapeRegExp(addressed)}\\s*,\\s*`, "i"), "");
+      if (!looksLikeDirectAddress(remainder)) break;
+    }
+    kept.push(line);
+  }
+  let result = kept.join(" ").replace(/\s{2,}/g, " ").trim();
+  for (const name of otherNames) {
+    const match = result.match(new RegExp(`(?:^|[.!?]\\s+)(${escapeRegExp(name)}\\s*:\\s*)`, "i"));
+    if (match && match.index != null) {
+      const labelStart = match.index + (match[0].length - match[1].length);
+      result = result.slice(0, labelStart).trim();
+    }
+  }
+  return result || lines[0] || text;
 }
 
 const RANDOM_TOPICS = [
@@ -207,6 +523,8 @@ let stage = {
   showBubble() {},
   clearBubbles() {},
   setRoles() {},
+  setBubbleSegments() {},
+  highlightBubbleWord() {},
 };
 try {
   stage = createStage({ canvas, stageEl, manifest: demo.agents });
@@ -283,8 +601,7 @@ let recordedIndex = -1;
 let recordedPlaying = false;
 let recordedFinished = false;
 let recordedTimer = 0;
-let recordedStartedAt = 0;
-let recordedRemaining = 0;
+let recordedTurnToken = 0;
 
 function buildRecordedTranscript() {
   transcriptEl.replaceChildren();
@@ -311,11 +628,10 @@ function markRecordedIndex(index) {
   });
 }
 
-function showRecordedTurn(index, speak = true) {
+function showRecordedTurn(index) {
   const turn = allTurns[index];
   const text = cleanCopy(turn.text);
   stage.showBubble(turn.speaker, text);
-  if (speak) speakText(text, turn.speaker);
   markRecordedIndex(index);
   stageTopicTextEl.textContent = demo.topic;
   srStatusEl.textContent = `${turn.name}: ${text}`;
@@ -337,24 +653,44 @@ function clearRecordedTimer() {
   recordedTimer = 0;
 }
 
+// The recorded replay follows the spoken audio when voice is on. If voice is
+// off or unavailable, it falls back to a reading timer. The text of the active
+// turn stays visible until the audio (or timer) reaches the end.
+function startRecordedTurnPlayback(token) {
+  if (token !== recordedTurnToken || !recordedPlaying) return;
+  clearRecordedTimer();
+  const turn = allTurns[recordedIndex];
+  if (!turn) return;
+  const speech = ttsEnabled && speechSupported
+    ? speakText(cleanCopy(turn.text), turn.speaker, { transcriptItem: recordedItems[recordedIndex] })
+    : null;
+  if (speech) {
+    speech.then(() => {
+      if (token !== recordedTurnToken || !recordedPlaying) return;
+      window.setTimeout(() => {
+        if (token === recordedTurnToken && recordedPlaying) advanceRecorded();
+      }, 300);
+    });
+    return;
+  }
+  recordedTimer = setTimeout(() => {
+    if (recordedPlaying && token === recordedTurnToken) advanceRecorded();
+  }, recordedDuration(turn));
+}
+
 function enterRecordedTurn(index, autoplay) {
   clearRecordedTimer();
+  recordedTurnToken += 1;
+  cancelSpeech();
   recordedIndex = index;
-  const turn = allTurns[index];
-  showRecordedTurn(index);
-  const duration = recordedDuration(turn);
-  recordedRemaining = duration;
-  recordedStartedAt = performance.now();
+  recordedFinished = false;
   recordedPlaying = autoplay;
-  if (autoplay) {
-    recordedTimer = setTimeout(() => {
-      if (recordedPlaying) advanceRecorded();
-    }, duration);
-  }
+  showRecordedTurn(index);
   recordedStatusEl.textContent = autoplay
     ? "Playing the recording."
     : "Press Resume to start.";
   updateRecordedButtons();
+  if (autoplay) startRecordedTurnPlayback(recordedTurnToken);
 }
 
 function advanceRecorded() {
@@ -365,21 +701,23 @@ function advanceRecorded() {
 
 function finishRecorded() {
   clearRecordedTimer();
+  recordedTurnToken += 1;
+  cancelSpeech();
   recordedPlaying = false;
   recordedFinished = true;
-  recordedRemaining = 0;
   const last = allTurns.length - 1;
-  showRecordedTurn(last, recordedIndex !== last);
+  showRecordedTurn(last);
   recordedStatusEl.textContent = "The meeting has ended.";
   updateRecordedButtons();
 }
 
 function startRecorded(autoplay = true) {
   clearRecordedTimer();
+  cancelSpeech();
+  recordedTurnToken += 1;
   recordedIndex = -1;
   recordedFinished = false;
   recordedPlaying = false;
-  recordedRemaining = 0;
   buildRecordedTranscript();
   enterRecordedTurn(0, autoplay);
 }
@@ -394,20 +732,18 @@ function toggleRecorded() {
     return;
   }
   if (recordedPlaying) {
-    clearRecordedTimer();
-    const elapsed = performance.now() - recordedStartedAt;
-    recordedRemaining = Math.max(0, recordedRemaining - elapsed);
     recordedPlaying = false;
+    recordedTurnToken += 1;
+    clearRecordedTimer();
+    cancelSpeech();
     recordedStatusEl.textContent = "Paused.";
     updateRecordedButtons();
   } else {
     recordedPlaying = true;
-    recordedStartedAt = performance.now();
-    recordedTimer = setTimeout(() => {
-      if (recordedPlaying) advanceRecorded();
-    }, recordedRemaining);
+    recordedTurnToken += 1;
     recordedStatusEl.textContent = "Playing the recording.";
     updateRecordedButtons();
+    startRecordedTurnPlayback(recordedTurnToken);
   }
 }
 
@@ -415,6 +751,8 @@ function nextRecorded() {
   if (recordedFinished) return;
   clearRecordedTimer();
   const wasPlaying = recordedPlaying;
+  recordedTurnToken += 1;
+  cancelSpeech();
   if (recordedIndex + 1 < allTurns.length) enterRecordedTurn(recordedIndex + 1, wasPlaying);
   else finishRecorded();
 }
@@ -422,6 +760,8 @@ function nextRecorded() {
 function stopRecorded() {
   clearRecordedTimer();
   recordedPlaying = false;
+  recordedTurnToken += 1;
+  cancelSpeech();
 }
 
 // ---------------------------------------------------------------------------
@@ -567,15 +907,15 @@ function buildLocalPrompt(turn, topic, event = null) {
           .map((line) => `${line.name}: ${line.text}`)
           .join("\n")
       : "(nobody has spoken yet)";
-  const system = LOCAL_SYSTEM[turn.speaker] ?? LOCAL_SYSTEM[0];
+  const system = `${LOCAL_SYSTEM[turn.speaker] ?? LOCAL_SYSTEM[0]} Write only ${meta.name}'s own words. Do not write lines for other characters, do not use name labels, and do not quote the surprise event.`;
   const directive = LOCAL_DIRECTIVES[meta.kind] ?? "Reply to the topic.";
-  const eventLine = event ? `\n\nSurprise event: ${event}\nReact to this event in your reply.` : "";
+  const eventLine = event ? `\n\nNew development to respond to (do not repeat this line): ${event}` : "";
   return {
     messages: [
       { role: "system", content: system },
       {
         role: "user",
-        content: `Topic: ${topic}\n\nConversation so far:\n${recent}\n\nIt is ${meta.name}'s turn. ${directive}${eventLine}\nReply in English, in at most 2 short sentences. Do not show your reasoning. Do not use markdown.`,
+        content: `Topic: ${topic}\n\nConversation so far:\n${recent}\n\nIt is ${meta.name}'s turn. ${directive}${eventLine}\nWrite only ${meta.name}'s own words, in the first person. Do not write other speakers, name labels, or narration. Reply in English, in at most 2 short sentences. Do not show your reasoning. Do not use markdown.`,
       },
     ],
     temperature: turn.speaker === 3 ? 0.45 : 0.5,
@@ -733,6 +1073,7 @@ function stopLive() {
   if (pending) pending.reject(new Error("The discussion was stopped."));
   cancelSpeech();
   activeSpeech = null;
+  speechDisplay = null;
   if (localEngine && typeof localEngine.interruptGenerate === "function") {
     try {
       localEngine.interruptGenerate();
@@ -800,6 +1141,8 @@ async function startLive() {
   // that explicit choice is remembered for later runs in this tab.
   if (speechSupported && !ttsPreferenceSet && !ttsEnabled) {
     ttsEnabled = true;
+    chotuError = null;
+    ensureChotu().catch(() => {});
     updateVoiceButton();
   }
 
@@ -809,6 +1152,7 @@ async function startLive() {
   stage.clearBubbles();
   cancelSpeech();
   activeSpeech = null;
+  speechDisplay = null;
   transcriptEl.replaceChildren();
   liveItems = [];
   liveHistory = [];
@@ -831,6 +1175,8 @@ async function startLive() {
       const turn = kernel.nextTurn();
       if (turn === null) break;
       const meta = turn.meta;
+      activeSpeech = null;
+      speechDisplay = null;
       let roundEvent = null;
       if (liveTwistEl.checked) {
         if (liveEventRound !== meta.round) {
@@ -858,12 +1204,12 @@ async function startLive() {
       }
       if (!liveRunning || runId !== liveRunId) return;
 
-      const text = cleanCopy(reply.text).trim();
+      const text = cleanSpeakerReply(reply.text, turn.speaker, roundEvent);
       if (!text) throw new Error(`${engineLabel} returned no text.`);
       kernel.addMessage(turn.speaker, text);
       liveHistory.push({ name: meta.name, text });
       stage.showBubble(turn.speaker, text);
-      const speechPromise = speakText(text, turn.speaker);
+      const speechPromise = speakText(text, turn.speaker, { transcriptItem: item });
       finishLiveTurn(item, text, reply.usage, meta);
       currentLiveItem = null;
       srStatusEl.textContent = `${meta.name}: ${text}`;
@@ -873,7 +1219,8 @@ async function startLive() {
       const keepGoing = await liveSleep(wait, runId);
       if (!keepGoing) return;
       if (speechPromise) {
-        await Promise.race([speechPromise, liveSleep(16000, runId)]);
+        // Let the character finish the line before the next turn starts.
+        await Promise.race([speechPromise, liveSleep(120000, runId)]);
         if (!liveRunning || runId !== liveRunId) return;
       }
     }
@@ -908,6 +1255,7 @@ function setMode(nextMode) {
   recordedPlaying = false;
   cancelSpeech();
   activeSpeech = null;
+  speechDisplay = null;
   mode = nextMode;
 
   const live = mode === "live";
@@ -977,8 +1325,22 @@ voiceToggleEl.addEventListener("click", () => {
   userHasInteracted = true;
   ttsEnabled = !ttsEnabled;
   ttsPreferenceSet = true;
-  if (!ttsEnabled) cancelSpeech();
-  else if (activeSpeech) speakText(activeSpeech.text, activeSpeech.speaker);
+  chotuError = null;
+  if (mode === "recorded") {
+    if (recordedPlaying) {
+      recordedTurnToken += 1;
+      clearRecordedTimer();
+      cancelSpeech();
+      startRecordedTurnPlayback(recordedTurnToken);
+    } else if (!ttsEnabled) {
+      cancelSpeech();
+    }
+  } else if (!ttsEnabled) {
+    cancelSpeech();
+  } else if (activeSpeech) {
+    speakText(activeSpeech.text, activeSpeech.speaker);
+  }
+  if (ttsEnabled) ensureChotu().catch(() => {});
   updateVoiceButton();
 });
 liveTopicEl.addEventListener("input", () => {
@@ -1042,12 +1404,7 @@ if (hasWebGPU) {
 // Start with the recorded conversation.
 applyEngineUi();
 updateLiveStatus();
-if (speechSupported) {
-  speechSynthesis.addEventListener("voiceschanged", refreshVoices);
-  refreshVoices();
-} else {
-  updateVoiceButton();
-}
+updateVoiceButton();
 buildRecordedTranscript();
 stageTopicTextEl.textContent = demo.topic;
 startRecorded(!prefersReducedMotion);
