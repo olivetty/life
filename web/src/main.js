@@ -49,6 +49,7 @@ const PROXY_URL = new URL("/api/chat", location.origin).href;
 const DIRECT_URL = "https://api.deepseek.com/chat/completions";
 const LEGACY_KEY_STORAGE = "life.deepseek.key";
 const MAX_TOKENS = 160;
+const KERNEL_CACHE_BUST = "2026-12-21-en";
 const LOCAL_MODEL_ID = "gemma3-1b-it-q4f16_1-MLC";
 const LOCAL_MODEL_LABEL = "Gemma 3 1B";
 const LOCAL_TOPIC_DEFAULT = "What would make a city better?";
@@ -1054,7 +1055,9 @@ startRecorded(!prefersReducedMotion);
 // The wasm kernel is needed only for live meetings.
 (async () => {
   try {
-    const response = await fetch(new URL("kernel.wasm", document.baseURI).href);
+    const kernelUrl = new URL("kernel.wasm", document.baseURI);
+    kernelUrl.searchParams.set("v", KERNEL_CACHE_BUST);
+    const response = await fetch(kernelUrl);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     kernel = createKernel(await response.arrayBuffer());
   } catch (error) {
