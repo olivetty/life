@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-label="life: patru minți la o masă">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-label="life: four minds at one table">
   <defs>
     <radialGradient id="bg" cx="50%" cy="20%" r="95%">
       <stop offset="0" stop-color="#2b211a"/>
@@ -18,8 +18,8 @@
   <circle cx="900" cy="185" r="190" fill="url(#glow)"/>
 
   <text x="78" y="200" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="172" fill="#f4efe6">life</text>
-  <text x="84" y="250" font-family="'Courier New', monospace" font-size="20" letter-spacing="3" fill="#d3c9ba">PATRU MINȚI LA O MASĂ</text>
-  <text x="84" y="286" font-family="'Courier New', monospace" font-size="13" letter-spacing="2" fill="#9c9182">PATRU OAMENI / O ÎNTREBARE / O CONCLUZIE</text>
+  <text x="84" y="250" font-family="'Courier New', monospace" font-size="20" letter-spacing="3" fill="#d3c9ba">FOUR MINDS AT ONE TABLE</text>
+  <text x="84" y="286" font-family="'Courier New', monospace" font-size="13" letter-spacing="2" fill="#9c9182">FOUR PEOPLE / ONE QUESTION / ONE CONCLUSION</text>
   <rect x="84" y="308" width="430" height="1" fill="#d6b06a" opacity="0.35"/>
 
   <g>
@@ -61,7 +61,7 @@
     <g>
       <rect x="796" y="48" width="132" height="46" rx="16" fill="#0b0908" stroke="#8fae8b" stroke-opacity="0.65"/>
       <path d="M852 94 L846 104 L864 94 Z" fill="#0b0908"/>
-      <text x="816" y="78" font-family="'Courier New', monospace" font-size="14" fill="#f4efe6">o întrebare?</text>
+      <text x="816" y="78" font-family="'Courier New', monospace" font-size="14" fill="#f4efe6">a question?</text>
     </g>
   </g>
 </svg>

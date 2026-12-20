@@ -1,150 +1,171 @@
 # life
 
-**Patru minți la o masă. O întrebare. O concluzie.**
+**Four minds at one table. One question. One conclusion.**
 
-[Demo live](https://olivetty.github.io/life/) · [Cum funcționează](#cum-funcționează) · [Rulează](#rulează) · [Teste](#teste)
+[Live demo](https://olivetty.github.io/life/) · [How it works](#how-it-works) · [Run it](#run-it) · [Tests](#tests)
 
-![life: patru minți la o masă](docs/banner.svg)
+![life: four minds at one table](docs/banner.svg)
 
-Patru oameni simpli stau la o masă rotundă și dezbat o întrebare în română. Fiecare are alt temperament, iar moderatorul deschide ședința, numește dezacordul real și încheie cu o concluzie. Îi vezi într-o cameră 3D curată, cu bule de dialog deasupra capului și transcrierea întreagă într-un panou alăturat.
+Four simple people sit at a round table and debate a question in English. Each one has a different temperament, and the chair opens the meeting, names the real disagreement, and closes with a conclusion. You see them in a clean 3D room with speech bubbles above their heads and the full transcript in a panel beside the table.
 
-Poți urmări o conversație înregistrată fără nicio cheie sau poți porni una live pe subiectul tău. Live are două motoare: DeepSeek Flash, prin API, în română, sau Gemma 3 1B local, în browser, pe WebGPU, în engleză. Ordinea, rolurile și bugetul sunt ținute de un kernel de ședință scris în Rust și compilat în WebAssembly.
+You can watch a recorded meeting without a key, or start a live one on your own topic. Live has two engines: DeepSeek Flash through its API, or Gemma 3 1B running locally in the browser on WebGPU. Every character can speak with a different browser voice, and random surprise events can change the course of each round. The turn order, roles, and budget are held by a meeting kernel written in Rust and compiled to WebAssembly.
 
-## Cele patru minți
+## The four minds
 
-| Nume | Rol | Ce face |
+| Name | Role | What they do |
 | --- | --- | --- |
-| Vera | Sceptica | cere dovezi, caută presupunerile ascunse și întreabă cine răspunde |
-| Milo | Constructorul | transformă ideile în mecanisme, prototipuri și compromisuri |
-| Sana | Umanista | întreabă cine câștigă, cine plătește și ce se pierde |
-| Orin | Moderatorul | ține discuția pe întrebare și încheie cu o concluzie |
+| Vera | The Skeptic | asks for evidence, finds hidden assumptions, and asks who is accountable |
+| Milo | The Builder | turns ideas into mechanisms, prototypes, and tradeoffs |
+| Sana | The Humanist | asks who benefits, who pays, and what gets lost |
+| Orin | The Chair | keeps the discussion on the question and closes with a conclusion |
 
-Discuția înregistrată are ca subiect: **„Ar trebui ca agenții AI să poată lua loc la masă?”** Are trei runde și 13 replici. Poți porni alta, cu alt subiect, din fila **Live**.
+The recorded meeting is about **"Should AI agents be allowed to join meetings?"** It has three rounds and 13 replies. You can start another one on your own topic from the **Live** tab.
 
-## Cum funcționează
+## How it works
 
 ```text
 main thread                         wasm kernel
-Three.js, bule, butoane   <--prompt--  roluri, ordine, buget, 160 tokeni
-transcriere, motor        --reply-->   prompturi, stare ședinței
+Three.js, bubbles, controls   <--prompt--  roles, order, budget, 160 tokens
+transcript, voices, engine    --reply-->   prompts, meeting state
         |
-        +-- dialogue.worker.js  -> DeepSeek Flash (română, API sau BYOK)
-        +-- webllm.worker.js    -> Gemma 3 1B (engleză, WebGPU, local)
+        +-- dialogue.worker.js  -> DeepSeek Flash (English, API or BYOK)
+        +-- webllm.worker.js    -> Gemma 3 1B (English, WebGPU, local)
+        +-- speechSynthesis     -> per-character voices in the browser
 ```
 
-- **Kernelul WASM** (`wasm/`) ține cele patru roluri, programul ședinței, transcriptul, bugetul și construiește mesajele pentru model. Nu cheamă modelul. Un apel `next_turn` dă vorbitorul, cererea JSON și metadatele; după răspuns, `add_message` adaugă replica în istoric.
-- **Scena 3D** (`web/src/scene.js`) este construită din primitive Three.js: o masă rotundă, scaune, o cameră caldă și patru oameni simpli, cu cap, păr, ochi și brațe sprijinite pe masă. Numele și bulele sunt noduri DOM lipite de punctele din scenă cu `CSS2DRenderer`.
-- **Main thread-ul** (`web/src/main.js`) redă conversația înregistrată, conduce sesiunea live, alege motorul, umple transcrierea și ține dialogul pentru cheie. Pentru modul local rescrie promptul într-o formă scurtă, în engleză.
-- **Workerul DeepSeek** (`web/src/dialogue.worker.js`) face un singur request la rând. În dezvoltare locală trece prin proxy-ul Vite, care ține cheia. Pe un host static vorbește direct cu `api.deepseek.com`, folosind cheia introdusă în pagină.
-- **Workerul local** (`web/src/webllm.worker.js`) rulează WebLLM în afara firului principal. Un singur model Gemma 3 1B este încărcat o dată și joacă pe rând cele patru roluri, cu prompturi și istoric separate.
+- **The WASM kernel** (`wasm/`) holds the four roles, the meeting schedule, transcript, and token budget, and builds the messages for the model. It does not call the model. A `next_turn` call returns the speaker, the JSON request, and metadata; `add_message` records the reply.
+- **The 3D scene** (`web/src/scene.js`) is built from Three.js primitives: a round table, chairs, a warm room, and four simple people with heads, hair, eyes, and arms resting on the table. Names and speech bubbles are DOM nodes pinned to points in the scene with `CSS2DRenderer`.
+- **The main thread** (`web/src/main.js`) plays the recording, runs the live meeting, chooses the engine, fills the transcript, manages voices, draws surprise events, and handles the key dialog. For the local engine it builds a shorter English prompt.
+- **The DeepSeek worker** (`web/src/dialogue.worker.js`) sends one request at a time. In local development it goes through the Vite proxy, which holds the key. On a static host it talks directly to `api.deepseek.com` with the key entered in the page.
+- **The local worker** (`web/src/webllm.worker.js`) runs WebLLM off the main thread. One Gemma 3 1B model is loaded once and plays the four roles in turn, with separate prompts and history.
+- **Speech** uses the browser's Web Speech API. Each character gets a different voice when one is available, with its own pitch and rate. English voices are used first.
 
-### Bugetul și prompturile
+### The budget and the prompts
 
-Kernelul cere `max_tokens: 160` pentru fiecare replică și trimite `thinking: {"type":"disabled"}`. Astfel bugetul este pentru textul vizibil, nu pentru raționamentul intern al modelului. Fiecare replică are în prompt subiectul, lista de la masă, conversația de până acum, instrucțiunea pentru momentul ședinței și limita de tokeni. Pentru DeepSeek, prompturile și replica sunt în română. Pentru Gemma 3 local, promptul este mai scurt și în engleză, iar replica iese în engleză. Plafonul este o limită, nu o țintă: modelul local a produs replici de 20-40 de tokeni când răspunsul scurt era suficient.
+The kernel asks for `max_tokens: 160` for each reply and sends `thinking: {"type":"disabled"}`. The budget is for visible text, not for internal reasoning. Each prompt contains the topic, the people at the table, the conversation so far, the instruction for the current part of the meeting, and the token limit.
 
-Conversația înregistrată din `web/src/data/demo-transcript-ro.json` a fost produsă de același kernel, cu DeepSeek Flash, prin `tools/record.mjs`. Ea se poate reda fără cheie și fără rețea.
+The cap is a ceiling, not a target. Local Gemma produced replies of 20-40 tokens when a short answer was enough. A shorter answer like "Yes." is allowed. In a research run, the cap could be a variable, with a smaller budget for votes and a larger one for arguments.
 
-### Cheia
+The recorded conversation in `web/src/data/demo-transcript.json` was produced by the same kernel and DeepSeek Flash. It plays without a key and without the network.
 
-- **Dezvoltare locală**: pornește Vite cu `DEEPSEEK_API_KEY` în environment. Un middleware mic din `vite.config.js` ține cheia și forwardează `/api/chat`. Browserul nu vede cheia.
-- **GitHub Pages**: nu există server. Pagina cere cheia DeepSeek în tab, o ține în `sessionStorage` și o trimite doar la `api.deepseek.com`. API-ul permite cereri din browser cu CORS.
-- **Fără cheie**: se poate urmări conversația înregistrată. În Live, dacă browserul are WebGPU, poți folosi Gemma 3 local. Dacă nu, DeepSeek cere cheia în dialog.
+### Voice
 
-Cheia nu este în repo. Nu pune într-o pagină o cheie pe care nu o poți roti; dialogul este o comoditate pentru demo, nu o graniță de securitate.
+The meeting can be read aloud with `speechSynthesis`, in the browser. We do not run our own TTS service; the text goes to the browser's speech engine. Some Google voices are online, so the text can leave the machine there. The local model never receives the key.
 
-### Modul local (experimental)
+The available voices are the ones installed in the browser and system. English voices are preferred. When there are fewer than four English voices, the remaining seats use other available voices or a different pitch and rate. Without an English voice at all, the app still speaks with whatever voice is available. On the Chrome used during development there was no Romanian voice; the English mode now has its own voices.
 
-- Modelul este **Gemma 3 1B**, în varianta `q4f16` din lista WebLLM/MLC, rulat cu WebLLM 0.2.89 în WebGPU. Este un singur model, nu patru copii; cele patru personalități primesc system prompturi și istorice diferite.
-- La prima pornire se descarcă aproximativ 700 MB de imagini ale modelului, de la Hugging Face. Apoi browserul le ține în cache. Nu este nevoie de cheie.
-- Modelul are 4K context. De aceea modul local trimite doar ultimele 8 replici, nu tot transcriptul. Kernelul rămâne responsabil de ordine și de roluri.
-- Rolurile din scenă și din transcriere trec în engleză în modul local. Panoul rămâne în română. Este o alegere deliberată: Gemma 3 1B urmează mult mai bine instrucțiunile scurte în engleză și produce o română mult mai fragilă.
-- Calitatea este sub DeepSeek Flash. Am încercat și Qwen3.5-2B, Qwen3.5-4B și Gemma 4 E2B. Qwen3.5-2B a produs română incoerentă în dezbatere; Qwen3.5-4B a fost mai coerent, dar cu greșeli; Gemma 4 E2B a scris coerent, apoi s-a repetat și a umplut bugetul. Gemma 3 1B a fost cel mai stabil în engleză.
-- WebGPU este necesar. Fără el, opțiunea locală este dezactivată și rămân înregistrarea sau DeepSeek Flash cu cheie.
+In Live, speech starts automatically and can be turned off from **Voice** in the transcript header. In Recorded, it is off by default; turn it on from the same button. If you pause a recorded line, its voice can finish while the replay waits.
 
-## Rulează
+### Surprise events
 
-Ai nevoie de Node 24, pnpm și Rust cu ținta `wasm32-unknown-unknown`. `rust-toolchain.toml` fixează toolchain-ul stable și ținta.
+The **Surprise events** checkbox is on by default in Live. At the start of each round the meeting draws a different event: a budget cut, a journalist in the room, an emergency vote, a suspicious offer for one participant. The event appears as a card in the transcript and is added to the prompt of every speaker in that round. It is not repeated within the same meeting. The **Surprise topic** button picks a new topic.
+
+Events are chosen with `Math.random`, so two meetings on the same topic do not look the same. For research you would add a seed; for a demo, surprise is the point.
+
+### The key
+
+- **Local development**: start Vite with `DEEPSEEK_API_KEY` in the environment. A small middleware in `vite.config.js` holds the key and forwards `/api/chat`. The browser never sees it.
+- **GitHub Pages**: there is no server. The page asks for the DeepSeek key in a dialog and keeps it only in the current tab's memory. It does not write `sessionStorage` or `localStorage`; it is lost on reload. The **Delete key** button removes it from memory at once. The key is sent only to `api.deepseek.com`.
+- **No key**: the recorded meeting and the local Gemma model still work. DeepSeek asks for a key.
+
+The key is not in the repo. Do not put a key in a public page that you cannot rotate. When the page is open, a compromised script or browser extension can read the key; the dialog is a demo convenience, not a security boundary. For production, the key should live on a server or proxy and the browser should never see it. If you entered a real key in an earlier version, revoke it and create a dedicated key with a cost limit. Older versions kept the key in `sessionStorage`; the current page removes that old value on load.
+
+### The local model (experimental)
+
+- The model is **Gemma 3 1B**, in the `q4f16` WebLLM/MLC build, run with WebLLM 0.2.89 on WebGPU. It is one model, not four copies; the four personas get different system prompts and histories.
+- The first run downloads about 700 MB of model data from Hugging Face. Later runs use the browser cache. No key is needed.
+- The model has a 4K context. The local prompt therefore sends only the last eight replies, not the whole transcript. The kernel still owns the schedule and the roles.
+- The whole site is in English. The local model is much more stable in English; the earlier Romanian local tests are archived in `archive/roundtable-ro/`.
+- Quality is below DeepSeek Flash. We also tried Qwen3.5-2B, Qwen3.5-4B, and Gemma 4 E2B. Qwen3.5-2B produced incoherent Romanian in debate; Qwen3.5-4B was more coherent but still made errors; Gemma 4 E2B wrote coherent text, then repeated itself and filled the budget. Gemma 3 1B was the most stable small model in English.
+- WebGPU is required. Without it, the local option is disabled and the choices are the recording and DeepSeek Flash with a key.
+
+## Run it
+
+You need Node 24, pnpm, and Rust with the `wasm32-unknown-unknown` target. `rust-toolchain.toml` pins the stable toolchain and target.
 
 ```bash
 pnpm install
-pnpm build:kernel               # construiește wasm/src -> web/public/kernel.wasm
+pnpm build:kernel               # build wasm/src -> web/public/kernel.wasm
 DEEPSEEK_API_KEY=sk-... pnpm dev
 ```
 
-Deschide `http://127.0.0.1:5173`. Fără cheie în environment, pagina merge în continuare: redă conversația înregistrată, iar în Live poți folosi Gemma 3 local dacă ai WebGPU. Fără WebGPU, Live îți cere cheia DeepSeek în dialog.
+Open `http://127.0.0.1:5173`. Without a key in the environment, the page still runs: it plays the recording, and in Live you can use local Gemma 3 if WebGPU is available. Without WebGPU, Live asks for the DeepSeek key in a dialog.
 
-Build de producție:
+Production build:
 
 ```bash
-pnpm build                      # kernel wasm + Vite în dist/
+pnpm build                      # kernel wasm + Vite into dist/
 pnpm preview
 ```
 
-## Teste
+## Tests
 
 ```bash
-pnpm test                                      # construiește kernel.wasm și rulează testele Node
-cargo test --manifest-path wasm/Cargo.toml     # testele Rust ale kernelului
+pnpm test                                      # build kernel.wasm and run the Node tests
+cargo test --manifest-path wasm/Cargo.toml     # Rust tests for the kernel
 ```
 
-Testele acoperă programul ședinței (deschidere, runde, replica moderatorului, închidere), rolurile din manifest, promptul cu bugetul de 160 de tokeni, escaparea JSON și erorile. Testele Node rulează pe wasm-ul exact pe care îl încarcă pagina.
+The tests cover the meeting schedule (opening, rounds, the chair's read, closing), the roles in the manifest, the 160-token budget and prompt, JSON escaping, and error handling. The Node tests run against the exact wasm that the page loads.
 
-Experimentul Game of Life are testele lui separate: `pnpm test:life` și `cargo test --manifest-path sim-wasm/Cargo.toml`.
+The Game of Life experiment has its own tests: `pnpm test:life` and `cargo test --manifest-path sim-wasm/Cargo.toml`.
 
-## Structura
+## Structure
 
 ```text
-wasm/                  kernelul de ședință (Rust, cdylib)
-  src/meeting.rs       roluri, program, transcript, prompturi
-  src/abi.rs           interfața către wasm
+wasm/                  the meeting kernel (Rust, cdylib)
+  src/meeting.rs       roles, schedule, transcript, prompts
+  src/abi.rs           the wasm-facing interface
 web/src/
-  main.js              redare, sesiune live, transcriere, dialog cheie
-  scene.js             camera 3D, masa, cele patru personaje, bule
-  personas.js          culori, ten, păr, locuri la masă
-  kernel-core.js       încărcarea kernelului în browser și Node
-  dialogue.worker.js   un request la DeepSeek Flash
-  webllm.worker.js     handlerul WebLLM pentru Gemma 3 local
-  data/demo-transcript-ro.json   conversația înregistrată
-web/index.html         panoul, transcrierea, dialogul cheie
+  main.js              playback, live session, transcript, voices, events, key
+  scene.js             the 3D camera, table, four characters, speech bubbles
+  personas.js          colours, skin, hair, seats
+  kernel-core.js       loading the kernel in the browser and Node
+  dialogue.worker.js   one DeepSeek Flash request
+  webllm.worker.js     WebLLM handler for local Gemma 3
+  data/demo-transcript.json       the recorded English meeting
+web/index.html         the panel, transcript, and key dialog
 tools/
-  build-wasm.mjs       cargo build + copiere kernel.wasm
-  test-kernel.mjs      teste Node pe wasm
-  record.mjs           generează o conversație înregistrată
+  build-wasm.mjs       cargo build + copy kernel.wasm
+  test-kernel.mjs      Node tests on the wasm
+  record.mjs           generate a recorded meeting
 docs/banner.svg
 .github/workflows/pages.yml
 ```
 
-### Istoric
+### History
 
-Prima variantă a proiectului a fost un Game of Life colorat, cu patru boți pe o grilă și un pas în WebAssembly. Fișierele ei sunt păstrate în `archive/game-of-life/` și în `sim-wasm/`; pagina principală nu le mai încarcă. Varianta engleză veche a mesei rotunde este în `archive/roundtable-en/`. Git păstrează tot.
+The first version of the project was a four-colour Game of Life on a living 3D board. Its files are kept in `archive/game-of-life/` and `sim-wasm/`; the main page does not load them.
 
-## Limitări
+The roundtable was first written in English, then translated to Romanian, and is now English again. The earlier English kernel and transcript are in `archive/roundtable-en/`. The Romanian generation, with the current TTS and surprise events but Romanian UI text, is in `archive/roundtable-ro/`; the file `web/src/data/demo-transcript-ro.json` is also still there. It is not loaded by the main page. Git keeps the full history.
 
-- Personajele sunt construite din forme simple, cu animații mici. Nu sunt modele sculptate.
-- Replicile live sunt generate; pot conține greșeli sau formulări neîndemânatice.
-- Live cu DeepSeek are nevoie de o cheie. Modul local nu are nevoie de cheie, dar cere WebGPU și descarcă aproximativ 700 MB.
-- Modul local Gemma 3 1B este experimental, vorbește engleză și are 4K context. Calitatea lui este sub DeepSeek Flash; modelele locale de 1-4B testate nu țin o dezbatere românească la același nivel.
-- Nu există cont, salvare sau istoric între vizite.
-- Bugetul de 160 de tokeni este pentru răspuns; prompturile sunt facturate separat de API. La modelul local, timpul de generare ține loc de cost, iar plafonul poate fi redus pe tipuri de replică.
+## Limitations
 
-## Pași următori
+- The characters are built from simple shapes, with small animations. They are not sculpted models.
+- Live replies are generated and can contain mistakes or awkward phrasing.
+- Live with DeepSeek needs a key. The local mode needs no key but requires WebGPU and downloads about 700 MB.
+- The voice depends on the voices installed in the browser. Without an English voice, English text is read with another available voice and an imperfect accent.
+- The app does not yet choose a language or a cast of personalities; the four roles are fixed. Surprise events are only in Live, not in the recorded meeting.
+- There is no account, save, or history between visits.
+- The 160-token budget is for the answer; prompts are billed separately by the API. With the local model, generation time takes the place of cost, and the cap could be lowered per turn type.
 
-- Un model local mai mare (7-9B) și o comparație sistematică a calității în română.
-- Separarea bugetelor pe tip de replică: vot scurt, argument, sinteză.
-- Gestică mai clară și o cameră care urmărește vorbitorul.
-- Memorie separată pentru fiecare personaj.
-- Export al transcrierii și subiecte salvate.
-- Voci în browser, opțional.
+## Roadmap
 
-## Credite
+- A language selector and a configurable cast for the four seats.
+- A concrete stake, a final vote, and a conclusion card.
+- Clearer gestures and a camera that follows the speaker.
+- A larger local model (7-9B) and a systematic comparison of its English quality.
+- Per-character memory.
+- Transcript export and saved topics.
 
-- [Three.js](https://threejs.org/) pentru scenă.
-- [DeepSeek](https://www.deepseek.com/) pentru Flash API.
-- [WebLLM](https://github.com/mlc-ai/web-llm) și MLC pentru inferența locală.
-- [Gemma 3 1B](https://huggingface.co/google/gemma-3-1b-it) de la Google, folosit în modul local.
-- Instrument Serif, Instrument Sans și IBM Plex Mono prin [Fontsource](https://fontsource.org/).
-- John Conway pentru Game of Life, experimentul din prima variantă.
+## Credits
 
-## Licență
+- [Three.js](https://threejs.org/) for the scene.
+- [DeepSeek](https://www.deepseek.com/) for the Flash API.
+- [WebLLM](https://github.com/mlc-ai/web-llm) and MLC for local inference.
+- [Gemma 3 1B](https://huggingface.co/google/gemma-3-1b-it) by Google, used in local mode.
+- Instrument Serif, Instrument Sans, and IBM Plex Mono via [Fontsource](https://fontsource.org/).
+- John Conway for Game of Life, the experiment in the first version.
 
-MIT. Vezi [LICENSE](LICENSE).
+## License
+
+MIT. See [LICENSE](LICENSE).

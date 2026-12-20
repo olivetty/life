@@ -19,7 +19,7 @@ self.onmessage = async (event) => {
     self.postMessage({
       type: "error",
       requestId: message.requestId,
-      error: "Un răspuns este deja în curs.",
+      error: "A reply is already in progress.",
     });
     return;
   }
@@ -38,7 +38,7 @@ self.onmessage = async (event) => {
     }
     const data = JSON.parse(raw);
     const text = data.choices?.[0]?.message?.content ?? "";
-    if (!text.trim()) throw new Error("DeepSeek a răspuns fără text.");
+    if (!text.trim()) throw new Error("DeepSeek returned no text.");
     self.postMessage({
       type: "reply",
       requestId: message.requestId,

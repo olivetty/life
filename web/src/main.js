@@ -9,7 +9,7 @@ import { PERSONAS } from "./personas.js";
 import { createStage } from "./scene.js";
 import { createKernel } from "./kernel-core.js";
 import { cleanCopy } from "./copy.js";
-import demo from "./data/demo-transcript-ro.json";
+import demo from "./data/demo-transcript.json";
 
 const $ = (id) => document.getElementById(id);
 
@@ -30,10 +30,14 @@ const liveRoundsEl = $("live-rounds");
 const liveEngineEl = $("live-engine");
 const liveProgressEl = $("live-progress");
 const liveStartBtn = $("live-start");
+const liveTwistEl = $("live-twist");
+const liveRandomBtn = $("live-random");
 const keyBtn = $("key-btn");
+const keyClearBtn = $("key-clear");
 const liveStatusEl = $("live-status");
 const transcriptEl = $("transcript");
 const transcriptCountEl = $("transcript-count");
+const voiceToggleEl = $("voice-toggle");
 const srStatusEl = $("sr-status");
 const keyDialogEl = $("key-dialog");
 const keyFormEl = $("key-form");
@@ -43,7 +47,7 @@ const keyCancelEl = $("key-cancel");
 
 const PROXY_URL = new URL("/api/chat", location.origin).href;
 const DIRECT_URL = "https://api.deepseek.com/chat/completions";
-const KEY_STORAGE = "life.deepseek.key";
+const LEGACY_KEY_STORAGE = "life.deepseek.key";
 const MAX_TOKENS = 160;
 const LOCAL_MODEL_ID = "gemma3-1b-it-q4f16_1-MLC";
 const LOCAL_MODEL_LABEL = "Gemma 3 1B";
@@ -51,18 +55,22 @@ const LOCAL_TOPIC_DEFAULT = "What would make a city better?";
 const LOCAL_TOPIC_PLACEHOLDER = "What should the four minds discuss?";
 const hasWebGPU = typeof navigator !== "undefined" && Boolean(navigator.gpu);
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const speechSupported =
+  typeof window !== "undefined" &&
+  "speechSynthesis" in window &&
+  typeof SpeechSynthesisUtterance !== "undefined";
 
-const ENGLISH_ROLES = {
-  Sceptica: "Skeptic",
-  Constructorul: "Builder",
-  Umanista: "Humanist",
-  Moderatorul: "Moderator",
-};
+let ttsEnabled = false;
+let ttsPreferenceSet = false;
+let ttsVoices = [];
+let activeSpeech = null;
+let currentUtterance = null;
+let speechResolve = null;
+let userHasInteracted = false;
 
-// The local Gemma model is much more coherent in English and with short
-// instructions. The wasm kernel still owns the schedule and the roles; only the
-// wording and language of the local prompt change. DeepSeek keeps the longer
-// Romanian kernel prompts.
+// The local Gemma model does better with short, direct instructions in English.
+// The wasm kernel still owns the schedule and the roles; the local prompt only
+// uses simpler wording. DeepSeek gets the longer kernel prompt.
 const LOCAL_SYSTEM = [
   "You are Vera, the skeptic. Ask for evidence and name the missing assumption. Reply in English, short and natural, no markdown.",
   "You are Milo, the builder. Propose concrete mechanisms and costs. Reply in English, short and natural, no markdown.",
@@ -81,14 +89,117 @@ const LOCAL_DIRECTIVES = {
     "Close with exactly three short lines: Strongest point: ..., Sharpest disagreement: ..., Open question: ...",
 };
 
+function refreshVoices() {
+  if (!speechSupported) return;
+  ttsVoices = speechSynthesis.getVoices();
+  updateVoiceButton();
+}
+
+function updateVoiceButton() {
+  if (!voiceToggleEl) return;
+  if (!speechSupported) {
+    voiceToggleEl.hidden = true;
+    return;
+  }
+  voiceToggleEl.hidden = false;
+  voiceToggleEl.textContent = ttsEnabled ? "Voice: on" : "Voice: off";
+  voiceToggleEl.setAttribute("aria-pressed", String(ttsEnabled));
+  const englishVoices = ttsVoices.filter((voice) => voice.lang.toLowerCase().startsWith("en"));
+  voiceToggleEl.title = englishVoices.length
+    ? "Voice via speechSynthesis. English voices are used first; each character gets a different voice or tone."
+    : "Voice via speechSynthesis. No English voice is installed; the app uses the voices that are available.";
+}
+
+function chooseSpeechVoice(personaId) {
+  if (!ttsVoices.length) return null;
+  const english = ttsVoices.filter((voice) => voice.lang.toLowerCase().startsWith("en"));
+  const rest = ttsVoices.filter((voice) => !voice.lang.toLowerCase().startsWith("en"));
+  const pool = [...english, ...rest];
+  return pool[personaId % pool.length] ?? pool[0] ?? null;
+}
+
+function finishSpeech(utterance) {
+  if (currentUtterance !== utterance) return;
+  currentUtterance = null;
+  const resolve = speechResolve;
+  speechResolve = null;
+  if (resolve) resolve();
+}
+
+function cancelSpeech() {
+  if (!speechSupported) return;
+  const resolve = speechResolve;
+  speechResolve = null;
+  currentUtterance = null;
+  if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+  if (resolve) resolve();
+}
+
+// Voices per persona and language. The browser's voice list decides what is
+// available; pitch and rate keep the four speakers distinct even when the
+// system only offers a few voices.
+function speakText(text, personaId) {
+  activeSpeech = { text, speaker: personaId };
+  if (!speechSupported || !ttsEnabled || !text || text === "…") return null;
+  if (!userHasInteracted || !ttsVoices.length) return null;
+  cancelSpeech();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "en-US";
+  const voice = chooseSpeechVoice(personaId);
+  if (voice) utterance.voice = voice;
+  utterance.pitch = [1.05, 0.82, 1.12, 0.9][personaId % 4];
+  utterance.rate = [1.0, 0.94, 1.06, 0.9][personaId % 4];
+  utterance.volume = 0.95;
+  currentUtterance = utterance;
+  const promise = new Promise((resolve) => {
+    speechResolve = resolve;
+  });
+  utterance.onend = () => finishSpeech(utterance);
+  utterance.onerror = () => finishSpeech(utterance);
+  speechSynthesis.speak(utterance);
+  return promise;
+}
+
+function unlockSpeech(event) {
+  if (userHasInteracted) return;
+  if (event?.target instanceof Element && event.target.closest("#voice-toggle")) return;
+  userHasInteracted = true;
+  if (ttsEnabled && activeSpeech) speakText(activeSpeech.text, activeSpeech.speaker);
+}
+
+const RANDOM_TOPICS = [
+  "Should AI agents be allowed to sit at the table?",
+  "What would make a city better?",
+  "Should companies publish everyone's salary?",
+  "Is speed or safety more important in public transport?",
+  "Who should pay for public parks?",
+  "Should schools ban phones?",
+  "Is freedom more important than safety?",
+  "What is the most overrated modern habit?",
+];
+
+const EVENT_TEMPLATES = [
+  "A journalist walks in and asks for a one-sentence statement.",
+  "The available budget has been cut by 30%.",
+  "A message from the mayor arrives: decide within 60 seconds.",
+  "A rumor about a conflict of interest is circulating in the room.",
+  "{name} must change position or explain why not.",
+  "{name} receives a suspicious offer and has to respond.",
+  "An angry citizen demands the floor.",
+  "A new study contradicts the numbers just discussed.",
+  "Public pressure rises: everyone must name one compromise.",
+  "An emergency vote is announced.",
+];
+
 const allTurns = demo.turns;
 let kernel = null;
 let apiMode = "byok";
 let apiKey = "";
+// Old versions kept the key in sessionStorage. Remove it instead of reading it.
 try {
-  apiKey = sessionStorage.getItem(KEY_STORAGE) || "";
+  sessionStorage.removeItem(LEGACY_KEY_STORAGE);
 } catch {
-  apiKey = "";
+  // sessionStorage can be unavailable in some privacy modes.
 }
 
 let stage = {
@@ -99,7 +210,7 @@ let stage = {
 try {
   stage = createStage({ canvas, stageEl, manifest: demo.agents });
 } catch (error) {
-  stageErrorEl.textContent = `Scena 3D nu a putut porni. ${error instanceof Error ? error.message : ""}`;
+  stageErrorEl.textContent = `The 3D scene could not start. ${error instanceof Error ? error.message : ""}`;
   stageErrorEl.hidden = false;
 }
 
@@ -107,7 +218,7 @@ try {
 // Transcript rendering
 
 function plural(n) {
-  return `${n} ${n === 1 ? "replică" : "replici"}`;
+  return `${n} ${n === 1 ? "reply" : "replies"}`;
 }
 
 function makeTurnElement({ id, name, role, label, text, tokens, classes = [] }) {
@@ -140,23 +251,7 @@ function makeTurnElement({ id, name, role, label, text, tokens, classes = [] }) 
 
 function tokensLabel(completionTokens, maxTokens) {
   const max = maxTokens ?? MAX_TOKENS;
-  return completionTokens != null ? `${completionTokens} / ${max}` : `${max} tokeni`;
-}
-
-function englishLabel(label) {
-  if (label === "Deschidere") return "Opening";
-  if (label === "Închidere") return "Closing";
-  if (label === "Intervenția moderatorului") return "Chair interjection";
-  const match = label.match(/^Runda (\d+) din (\d+)$/);
-  return match ? `Round ${match[1]} of ${match[2]}` : label;
-}
-
-function localizeMeta(meta) {
-  return {
-    ...meta,
-    role: ENGLISH_ROLES[meta.role] ?? meta.role,
-    label: englishLabel(meta.label),
-  };
+  return completionTokens != null ? `${completionTokens} / ${max}` : `${max} tokens`;
 }
 
 function scrollToItem(item) {
@@ -215,10 +310,11 @@ function markRecordedIndex(index) {
   });
 }
 
-function showRecordedTurn(index) {
+function showRecordedTurn(index, speak = true) {
   const turn = allTurns[index];
   const text = cleanCopy(turn.text);
   stage.showBubble(turn.speaker, text);
+  if (speak) speakText(text, turn.speaker);
   markRecordedIndex(index);
   stageTopicTextEl.textContent = demo.topic;
   srStatusEl.textContent = `${turn.name}: ${text}`;
@@ -231,7 +327,7 @@ function recordedDuration(turn) {
 }
 
 function updateRecordedButtons() {
-  toggleBtn.textContent = recordedFinished ? "Reia" : recordedPlaying ? "Pauză" : "Continuă";
+  toggleBtn.textContent = recordedFinished ? "Replay" : recordedPlaying ? "Pause" : "Resume";
   nextBtn.disabled = recordedFinished;
 }
 
@@ -255,8 +351,8 @@ function enterRecordedTurn(index, autoplay) {
     }, duration);
   }
   recordedStatusEl.textContent = autoplay
-    ? "Se redă înregistrarea."
-    : "Apasă Continuă pentru a porni.";
+    ? "Playing the recording."
+    : "Press Resume to start.";
   updateRecordedButtons();
 }
 
@@ -272,8 +368,8 @@ function finishRecorded() {
   recordedFinished = true;
   recordedRemaining = 0;
   const last = allTurns.length - 1;
-  showRecordedTurn(last);
-  recordedStatusEl.textContent = "Ședința s-a încheiat.";
+  showRecordedTurn(last, recordedIndex !== last);
+  recordedStatusEl.textContent = "The meeting has ended.";
   updateRecordedButtons();
 }
 
@@ -301,7 +397,7 @@ function toggleRecorded() {
     const elapsed = performance.now() - recordedStartedAt;
     recordedRemaining = Math.max(0, recordedRemaining - elapsed);
     recordedPlaying = false;
-    recordedStatusEl.textContent = "Pauză.";
+    recordedStatusEl.textContent = "Paused.";
     updateRecordedButtons();
   } else {
     recordedPlaying = true;
@@ -309,7 +405,7 @@ function toggleRecorded() {
     recordedTimer = setTimeout(() => {
       if (recordedPlaying) advanceRecorded();
     }, recordedRemaining);
-    recordedStatusEl.textContent = "Se redă înregistrarea.";
+    recordedStatusEl.textContent = "Playing the recording.";
     updateRecordedButtons();
   }
 }
@@ -342,30 +438,34 @@ let localEngine = null;
 let localWorker = null;
 let liveLoading = false;
 let liveHistory = [];
+let liveEventDeck = [];
+let liveEventRound = -1;
+let liveEventText = null;
 
 function updateLiveStatus() {
+  keyClearBtn.hidden = !apiKey;
   if (liveRunning || liveLoading) return;
   if (liveEngineEl.value === "local") {
     keyBtn.hidden = true;
     if (!hasWebGPU) {
-      liveStatusEl.textContent = "WebGPU nu este disponibil în acest browser. Alege DeepSeek Flash sau înregistrarea.";
+      liveStatusEl.textContent = "WebGPU is not available in this browser. Choose DeepSeek Flash or the recording.";
     } else if (localEngine) {
-      liveStatusEl.textContent = `Local ${LOCAL_MODEL_LABEL} (English) este încărcat și gata.`;
+      liveStatusEl.textContent = `Local ${LOCAL_MODEL_LABEL} is loaded and ready.`;
     } else {
-      liveStatusEl.textContent = `Local ${LOCAL_MODEL_LABEL} (English, WebGPU). Modelul se descarcă la prima pornire.`;
+      liveStatusEl.textContent = `Local ${LOCAL_MODEL_LABEL} (WebGPU). The model downloads on first run.`;
     }
     return;
   }
   if (apiMode === "proxy") {
     keyBtn.hidden = true;
-    liveStatusEl.textContent = "DeepSeek Flash este conectat prin serverul local.";
+    liveStatusEl.textContent = "DeepSeek Flash is connected through the local server.";
     return;
   }
   keyBtn.hidden = false;
   if (apiKey) {
-    liveStatusEl.textContent = "Cheia DeepSeek este în acest tab. DeepSeek Flash poate răspunde.";
+    liveStatusEl.textContent = "The DeepSeek key is in this tab. DeepSeek Flash can answer.";
   } else {
-    liveStatusEl.textContent = "Adaugă o cheie DeepSeek pentru discuția live.";
+    liveStatusEl.textContent = "Add a DeepSeek key for the live discussion.";
   }
 }
 
@@ -373,7 +473,7 @@ function openKeyDialog(callback) {
   keyDialogCallback = typeof callback === "function" ? callback : null;
   keyErrorEl.hidden = true;
   keyInputEl.value = "";
-  keyInputEl.placeholder = apiKey ? "Cheia este setată. Lipește alta pentru a o schimba." : "sk-...";
+  keyInputEl.placeholder = apiKey ? "A key is set. Paste another to replace it." : "sk-...";
   if (typeof keyDialogEl.showModal === "function") keyDialogEl.showModal();
   else keyDialogEl.setAttribute("open", "");
   setTimeout(() => keyInputEl.focus(), 0);
@@ -395,12 +495,12 @@ function createDialogueWorker() {
     if (!pending || pending.requestId !== message.requestId) return;
     pendingChat = null;
     if (message.type === "reply") pending.resolve(message);
-    else pending.reject(new Error(message.error || "DeepSeek nu a răspuns."));
+    else pending.reject(new Error(message.error || "DeepSeek did not answer."));
   };
   worker.onerror = (event) => {
     const pending = pendingChat;
     pendingChat = null;
-    if (pending) pending.reject(new Error(event.message || "Workerul AI a eșuat."));
+    if (pending) pending.reject(new Error(event.message || "The AI worker failed."));
   };
   worker.postMessage({
     type: "init",
@@ -417,7 +517,47 @@ function askDialogue(body, requestId) {
   });
 }
 
-function buildLocalPrompt(turn, topic) {
+function drawEvent() {
+  if (!liveEventDeck.length) {
+    liveEventDeck = [...EVENT_TEMPLATES];
+    for (let i = liveEventDeck.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [liveEventDeck[i], liveEventDeck[j]] = [liveEventDeck[j], liveEventDeck[i]];
+    }
+  }
+  const fallback = "An unexpected interruption changes the room.";
+  const template = liveEventDeck.pop() ?? fallback;
+  const name = demo.agents[Math.floor(Math.random() * demo.agents.length)]?.name ?? "A participant";
+  return template.replaceAll("{name}", name);
+}
+
+function addEventCard(text) {
+  const article = document.createElement("article");
+  article.className = "turn event";
+  article.setAttribute("role", "note");
+  const label = document.createElement("div");
+  label.className = "event-label";
+  label.textContent = "Surprise event";
+  const body = document.createElement("p");
+  body.className = "event-text";
+  body.textContent = text;
+  article.append(label, body);
+  transcriptEl.append(article);
+  scrollToBottom();
+}
+
+function withEventPrompt(prompt, event) {
+  if (!event) return prompt;
+  const messages = prompt.messages.map((message) => ({ ...message }));
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role !== "user") continue;
+    messages[i].content += `\n\nSurprise event: ${event}\nReact to this event in your reply.`;
+    break;
+  }
+  return { ...prompt, messages };
+}
+
+function buildLocalPrompt(turn, topic, event = null) {
   const meta = turn.meta;
   const recent =
     liveHistory.length > 0
@@ -428,12 +568,13 @@ function buildLocalPrompt(turn, topic) {
       : "(nobody has spoken yet)";
   const system = LOCAL_SYSTEM[turn.speaker] ?? LOCAL_SYSTEM[0];
   const directive = LOCAL_DIRECTIVES[meta.kind] ?? "Reply to the topic.";
+  const eventLine = event ? `\n\nSurprise event: ${event}\nReact to this event in your reply.` : "";
   return {
     messages: [
       { role: "system", content: system },
       {
         role: "user",
-        content: `Topic: ${topic}\n\nConversation so far:\n${recent}\n\nIt is ${meta.name}'s turn. ${directive}\nReply in English, in at most 2 short sentences. Do not show your reasoning. Do not use markdown.`,
+        content: `Topic: ${topic}\n\nConversation so far:\n${recent}\n\nIt is ${meta.name}'s turn. ${directive}${eventLine}\nReply in English, in at most 2 short sentences. Do not show your reasoning. Do not use markdown.`,
       },
     ],
     temperature: turn.speaker === 3 ? 0.45 : 0.5,
@@ -443,10 +584,10 @@ function buildLocalPrompt(turn, topic) {
 
 async function ensureLocalEngine() {
   if (localEngine) return localEngine;
-  if (!hasWebGPU) throw new Error("WebGPU nu este disponibil în acest browser.");
+  if (!hasWebGPU) throw new Error("WebGPU is not available in this browser.");
   liveProgressEl.hidden = false;
   liveProgressEl.value = 0;
-  liveStatusEl.textContent = `Se pregătește ${LOCAL_MODEL_LABEL} local...`;
+  liveStatusEl.textContent = `Loading ${LOCAL_MODEL_LABEL} locally...`;
   const { CreateWebWorkerMLCEngine } = await import("@mlc-ai/web-llm");
   const worker = new Worker(new URL("./webllm.worker.js", import.meta.url), { type: "module" });
   localWorker = worker;
@@ -457,7 +598,7 @@ async function ensureLocalEngine() {
           liveProgressEl.value = Math.max(0, Math.min(1, progress.progress));
         }
         if (progress.text) {
-          liveStatusEl.textContent = `Model local: ${progress.text}`;
+          liveStatusEl.textContent = `Local model: ${progress.text}`;
         }
       },
     });
@@ -495,21 +636,27 @@ function setLiveLoading(loading) {
   liveLoading = loading;
   liveProgressEl.hidden = !loading;
   liveStartBtn.disabled = loading;
-  liveStartBtn.textContent = loading ? "Se încarcă modelul..." : "Începe discuția";
+  liveStartBtn.textContent = loading ? "Loading the model..." : "Start discussion";
   liveTopicEl.disabled = loading;
   liveRoundsEl.disabled = loading;
   liveEngineEl.disabled = loading;
+  liveTwistEl.disabled = loading;
+  liveRandomBtn.disabled = loading;
   keyBtn.disabled = loading;
+  keyClearBtn.disabled = loading;
   modeRecordedBtn.disabled = loading;
   modeLiveBtn.disabled = loading;
 }
 
 function setLiveControlsRunning(running) {
-  liveStartBtn.textContent = running ? "Oprește discuția" : "Începe discuția";
+  liveStartBtn.textContent = running ? "Stop discussion" : "Start discussion";
   liveTopicEl.disabled = running;
   liveRoundsEl.disabled = running;
   liveEngineEl.disabled = running;
+  liveTwistEl.disabled = running;
+  liveRandomBtn.disabled = running;
   keyBtn.disabled = running;
+  keyClearBtn.disabled = running;
   modeRecordedBtn.disabled = running;
   modeLiveBtn.disabled = running;
 }
@@ -544,7 +691,7 @@ function markLiveInterrupted() {
     if (!item.classList.contains("pending")) continue;
     item.classList.remove("pending");
     const text = item.querySelector(".turn-text");
-    text.textContent = "Discuția a fost oprită înainte de răspuns.";
+    text.textContent = "The discussion stopped before a reply.";
     text.classList.add("interrupted");
   }
 }
@@ -582,7 +729,9 @@ function stopLive() {
   liveRunning = false;
   const pending = pendingChat;
   pendingChat = null;
-  if (pending) pending.reject(new Error("Discuția a fost oprită."));
+  if (pending) pending.reject(new Error("The discussion was stopped."));
+  cancelSpeech();
+  activeSpeech = null;
   if (localEngine && typeof localEngine.interruptGenerate === "function") {
     try {
       localEngine.interruptGenerate();
@@ -594,7 +743,7 @@ function stopLive() {
   markLiveInterrupted();
   currentLiveItem = null;
   setLiveControlsRunning(false);
-  liveStatusEl.textContent = "Discuția a fost oprită.";
+  liveStatusEl.textContent = "The discussion was stopped.";
 }
 
 async function startLive() {
@@ -603,12 +752,12 @@ async function startLive() {
     return;
   }
   if (!kernel) {
-    liveStatusEl.textContent = "Kernelul WASM nu a putut fi încărcat. Discuția live nu este disponibilă.";
+    liveStatusEl.textContent = "The WASM kernel could not be loaded. The live discussion is unavailable.";
     return;
   }
   const topic = liveTopicEl.value.trim();
   if (!topic) {
-    liveStatusEl.textContent = "Scrie o întrebare mai întâi.";
+    liveStatusEl.textContent = "Type a question first.";
     liveTopicEl.focus();
     return;
   }
@@ -618,7 +767,7 @@ async function startLive() {
 
   if (useLocal) {
     if (!hasWebGPU) {
-      liveStatusEl.textContent = "WebGPU nu este disponibil în acest browser. Alege DeepSeek Flash.";
+      liveStatusEl.textContent = "WebGPU is not available in this browser. Choose DeepSeek Flash.";
       return;
     }
     if (!localEngine) {
@@ -628,7 +777,7 @@ async function startLive() {
       } catch (error) {
         setLiveLoading(false);
         liveProgressEl.hidden = true;
-        liveStatusEl.textContent = `${LOCAL_MODEL_LABEL} local nu a putut fi încărcat: ${error instanceof Error ? error.message : String(error)}`;
+        liveStatusEl.textContent = `Could not load local ${LOCAL_MODEL_LABEL}: ${error instanceof Error ? error.message : String(error)}`;
         return;
       }
       setLiveLoading(false);
@@ -646,13 +795,25 @@ async function startLive() {
     return;
   }
 
+  // Speaking is part of the live show. The user can still switch it off, and
+  // that explicit choice is remembered for later runs in this tab.
+  if (speechSupported && !ttsPreferenceSet && !ttsEnabled) {
+    ttsEnabled = true;
+    updateVoiceButton();
+  }
+
   stopRecorded();
   clearRecordedTimer();
   recordedPlaying = false;
   stage.clearBubbles();
+  cancelSpeech();
+  activeSpeech = null;
   transcriptEl.replaceChildren();
   liveItems = [];
   liveHistory = [];
+  liveEventDeck = [];
+  liveEventRound = -1;
+  liveEventText = null;
   transcriptCountEl.textContent = plural(0);
   stageTopicTextEl.textContent = topic;
 
@@ -662,22 +823,33 @@ async function startLive() {
   setLiveControlsRunning(true);
   clearDialogueWorker();
   if (!useLocal) createDialogueWorker();
-  liveStatusEl.textContent = useLocal ? `${LOCAL_MODEL_LABEL} local se pregătește...` : "DeepSeek Flash se pregătește...";
+  liveStatusEl.textContent = useLocal ? `Loading ${LOCAL_MODEL_LABEL} locally...` : "DeepSeek Flash is getting ready...";
 
   try {
     while (liveRunning && runId === liveRunId) {
       const turn = kernel.nextTurn();
       if (turn === null) break;
       const meta = turn.meta;
-      const item = addLiveTurn(useLocal ? localizeMeta(meta) : meta);
+      let roundEvent = null;
+      if (liveTwistEl.checked) {
+        if (liveEventRound !== meta.round) {
+          liveEventRound = meta.round;
+          liveEventText = drawEvent();
+          addEventCard(liveEventText);
+        }
+        roundEvent = liveEventText;
+      }
+      const item = addLiveTurn(meta);
       currentLiveItem = item;
       stage.showBubble(turn.speaker, "…");
-      srStatusEl.textContent = `${meta.name} se gândește.`;
-      liveStatusEl.textContent = `${meta.name} se gândește...`;
+      srStatusEl.textContent = `${meta.name} is thinking.`;
+      liveStatusEl.textContent = `${meta.name} is thinking...`;
 
       let reply;
       try {
-        const requestBody = useLocal ? buildLocalPrompt(turn, topic) : turn.prompt;
+        const requestBody = useLocal
+          ? buildLocalPrompt(turn, topic, roundEvent)
+          : withEventPrompt(turn.prompt, roundEvent);
         reply = useLocal ? await askLocal(requestBody) : await askDialogue(requestBody, meta.turn);
       } catch (error) {
         if (runId !== liveRunId) return;
@@ -686,46 +858,45 @@ async function startLive() {
       if (!liveRunning || runId !== liveRunId) return;
 
       const text = cleanCopy(reply.text).trim();
-      if (!text) throw new Error(`${engineLabel} a răspuns fără text.`);
+      if (!text) throw new Error(`${engineLabel} returned no text.`);
       kernel.addMessage(turn.speaker, text);
       liveHistory.push({ name: meta.name, text });
       stage.showBubble(turn.speaker, text);
+      const speechPromise = speakText(text, turn.speaker);
       finishLiveTurn(item, text, reply.usage, meta);
       currentLiveItem = null;
       srStatusEl.textContent = `${meta.name}: ${text}`;
-      liveStatusEl.textContent = `${meta.name} a vorbit.`;
+      liveStatusEl.textContent = `${meta.name} spoke.`;
 
       const wait = Math.min(7600, Math.max(2800, 1800 + text.length * 9));
       const keepGoing = await liveSleep(wait, runId);
       if (!keepGoing) return;
+      if (speechPromise) {
+        await Promise.race([speechPromise, liveSleep(16000, runId)]);
+        if (!liveRunning || runId !== liveRunId) return;
+      }
     }
-    if (runId === liveRunId) finishLiveRun("Ședința s-a încheiat.");
+    if (runId === liveRunId) finishLiveRun("The meeting has ended.");
   } catch (error) {
     if (runId !== liveRunId) return;
     liveRunning = false;
     markLiveInterrupted();
-    finishLiveRun(`${engineLabel} nu a putut răspunde: ${error instanceof Error ? error.message : String(error)}`);
+    finishLiveRun(`${engineLabel} could not answer: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
 // ---------------------------------------------------------------------------
 // Mode switching
 
-function stageRoles(localEnglish) {
-  return demo.agents.map((agent) => (localEnglish ? ENGLISH_ROLES[agent.role] ?? agent.role : agent.role));
-}
-
-function applyLanguageUi() {
-  const local = liveEngineEl.value === "local";
-  liveTopicEl.placeholder = local ? LOCAL_TOPIC_PLACEHOLDER : "Despre ce să vorbească?";
-  if (local && !liveTopicEl.value.trim()) {
+function applyEngineUi() {
+  liveTopicEl.placeholder = LOCAL_TOPIC_PLACEHOLDER;
+  if (!liveTopicEl.value.trim()) {
     liveTopicEl.value = LOCAL_TOPIC_DEFAULT;
   }
-  stage.setRoles(stageRoles(local && mode === "live"));
   if (mode === "live" && !liveRunning) {
-    stageTopicTextEl.textContent =
-      liveTopicEl.value.trim() || (local ? LOCAL_TOPIC_PLACEHOLDER : "Alege un subiect pentru masă.");
+    stageTopicTextEl.textContent = liveTopicEl.value.trim() || LOCAL_TOPIC_PLACEHOLDER;
   }
+  updateVoiceButton();
 }
 
 function setMode(nextMode) {
@@ -734,6 +905,8 @@ function setMode(nextMode) {
   stopRecorded();
   clearRecordedTimer();
   recordedPlaying = false;
+  cancelSpeech();
+  activeSpeech = null;
   mode = nextMode;
 
   const live = mode === "live";
@@ -755,7 +928,7 @@ function setMode(nextMode) {
     buildRecordedTranscript();
     startRecorded(!prefersReducedMotion);
   }
-  applyLanguageUi();
+  applyEngineUi();
 }
 
 // ---------------------------------------------------------------------------
@@ -777,15 +950,41 @@ liveStartBtn.addEventListener("click", () => {
   else startLive();
 });
 liveEngineEl.addEventListener("change", () => {
-  applyLanguageUi();
+  applyEngineUi();
   updateLiveStatus();
+  updateVoiceButton();
+});
+liveRandomBtn.addEventListener("click", () => {
+  if (liveRunning || liveLoading) return;
+  const list = RANDOM_TOPICS;
+  const current = liveTopicEl.value.trim();
+  let next = current;
+  for (let i = 0; i < 5 && next === current; i += 1) {
+    next = list[Math.floor(Math.random() * list.length)];
+  }
+  liveTopicEl.value = next;
+  liveTopicEl.dispatchEvent(new Event("input", { bubbles: true }));
 });
 keyBtn.addEventListener("click", () => openKeyDialog(null));
+keyClearBtn.addEventListener("click", () => {
+  apiKey = "";
+  keyInputEl.value = "";
+  updateLiveStatus();
+});
+voiceToggleEl.addEventListener("click", () => {
+  if (!speechSupported) return;
+  userHasInteracted = true;
+  ttsEnabled = !ttsEnabled;
+  ttsPreferenceSet = true;
+  if (!ttsEnabled) cancelSpeech();
+  else if (activeSpeech) speakText(activeSpeech.text, activeSpeech.speaker);
+  updateVoiceButton();
+});
 liveTopicEl.addEventListener("input", () => {
   if (mode === "live" && !liveRunning) {
     stageTopicTextEl.textContent =
       liveTopicEl.value.trim() ||
-      (liveEngineEl.value === "local" ? LOCAL_TOPIC_PLACEHOLDER : "Alege un subiect pentru masă.");
+      LOCAL_TOPIC_PLACEHOLDER;
   }
 });
 liveTopicEl.addEventListener("keydown", (event) => {
@@ -803,16 +1002,11 @@ keyFormEl.addEventListener("submit", (event) => {
   event.preventDefault();
   const value = keyInputEl.value.trim();
   if (!value) {
-    keyErrorEl.textContent = "Lipește o cheie DeepSeek mai întâi.";
+    keyErrorEl.textContent = "Paste a DeepSeek key first.";
     keyErrorEl.hidden = false;
     return;
   }
   apiKey = value;
-  try {
-    sessionStorage.setItem(KEY_STORAGE, apiKey);
-  } catch {
-    // sessionStorage can be unavailable in some privacy modes.
-  }
   keyInputEl.value = "";
   const callback = keyDialogCallback;
   keyDialogCallback = null;
@@ -821,6 +1015,8 @@ keyFormEl.addEventListener("submit", (event) => {
   if (callback) callback();
 });
 
+window.addEventListener("pointerdown", unlockSpeech, { capture: true });
+window.addEventListener("keydown", unlockSpeech, { capture: true });
 window.addEventListener("keydown", (event) => {
   if (event.code === "Space" && mode === "recorded") {
     const target = event.target;
@@ -837,14 +1033,20 @@ if (hasWebGPU) {
   const localOption = liveEngineEl.querySelector('option[value="local"]');
   if (localOption) {
     localOption.disabled = true;
-    localOption.textContent = `Local ${LOCAL_MODEL_LABEL} (fără WebGPU)`;
+    localOption.textContent = `Local ${LOCAL_MODEL_LABEL} (no WebGPU)`;
   }
   liveEngineEl.value = "deepseek";
 }
 
 // Start with the recorded conversation.
-applyLanguageUi();
+applyEngineUi();
 updateLiveStatus();
+if (speechSupported) {
+  speechSynthesis.addEventListener("voiceschanged", refreshVoices);
+  refreshVoices();
+} else {
+  updateVoiceButton();
+}
 buildRecordedTranscript();
 stageTopicTextEl.textContent = demo.topic;
 startRecorded(!prefersReducedMotion);
@@ -856,7 +1058,7 @@ startRecorded(!prefersReducedMotion);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     kernel = createKernel(await response.arrayBuffer());
   } catch (error) {
-    console.warn("Kernelul WASM nu a putut fi încărcat:", error);
+    console.warn("The WASM kernel could not be loaded:", error);
     kernel = null;
   }
   updateLiveStatus();

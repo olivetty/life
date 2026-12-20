@@ -24,7 +24,7 @@ export function createKernel(wasmBytes) {
   }
 
   function fail(message) {
-    throw new Error(message || error() || "kernelul wasm a eșuat");
+    throw new Error(message || error() || "the wasm kernel failed");
   }
 
   function writeString(text) {

@@ -1,0 +1,252 @@
+{
+  "topic": "Ar trebui ca agenții AI să poată lua loc la masă?",
+  "rounds": 3,
+  "maxTokens": 160,
+  "model": "deepseek-flash",
+  "createdAt": "2026-12-20T21:20:54.256Z",
+  "agents": [
+    {
+      "id": 0,
+      "name": "Vera",
+      "role": "Sceptica",
+      "tag": "sceptică",
+      "line": "testează afirmațiile și scoate la iveală presupunerile"
+    },
+    {
+      "id": 1,
+      "name": "Milo",
+      "role": "Constructorul",
+      "tag": "constructor",
+      "line": "transformă ideile în mecanisme și compromisuri"
+    },
+    {
+      "id": 2,
+      "name": "Sana",
+      "role": "Umanista",
+      "tag": "umanistă",
+      "line": "întreabă cine câștigă, cine plătește și ce se pierde"
+    },
+    {
+      "id": 3,
+      "name": "Orin",
+      "role": "Moderatorul",
+      "tag": "moderator",
+      "line": "ține firul și încheie cu claritate"
+    }
+  ],
+  "turns": [
+    {
+      "speaker": 3,
+      "name": "Orin",
+      "role": "Moderatorul",
+      "kind": "opening",
+      "label": "Deschidere",
+      "round": 0,
+      "text": "Întrebarea noastră: ar trebui ca agenții AI să poată lua loc la masă? În prima rundă, fiecare vorbește o dată, pe rând: Vera, Milo, Sana. Spuneți poziția și motivul principal, fără să întrerupeți.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 351,
+        "completion_tokens": 77,
+        "total_tokens": 428
+      }
+    },
+    {
+      "speaker": 0,
+      "name": "Vera",
+      "role": "Sceptica",
+      "kind": "first_take",
+      "label": "Runda 1 din 3",
+      "round": 1,
+      "text": "Nu, încă nu. Cine răspunde pentru o decizie luată de un agent? Milo, tu construiești sisteme, spune-mi ce garanție ai că un agent la masă poate fi tras la răspundere, nu doar oprit din buton. Până nu văd asta, un loc la masă e doar o scuză bună pentru cine evită responsabilitatea.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 435,
+        "completion_tokens": 99,
+        "total_tokens": 534
+      }
+    },
+    {
+      "speaker": 1,
+      "name": "Milo",
+      "role": "Constructorul",
+      "kind": "first_take",
+      "label": "Runda 1 din 3",
+      "round": 1,
+      "text": "Vera, hai să fim corecți: un agent la masă fără jurnal de decizii e ca un angajat fără fișă. Eu aș zice da, dar cu condiții: fiecare propunere vine cu urma ei, cine a aprobat, ce date a văzut, ce a respins. Așa poți trage la răspundere operatorul care l-a pus acolo. Fără asta, nu.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 544,
+        "completion_tokens": 109,
+        "total_tokens": 653
+      }
+    },
+    {
+      "speaker": 2,
+      "name": "Sana",
+      "role": "Umanista",
+      "kind": "first_take",
+      "label": "Runda 1 din 3",
+      "round": 1,
+      "text": "Vera, Milo, întrebarea mea e cine stă la masă când agentul propune ceva: oamenii care vor trăi cu decizia. Aș zice da doar dacă locul lui e lângă un om răspunzător, nu în locul lui. Altfel optimizăm viteza și pierdem ceva greu de măsurat: cine plătește greșeala și cine o simte.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 662,
+        "completion_tokens": 106,
+        "total_tokens": 768
+      }
+    },
+    {
+      "speaker": 3,
+      "name": "Orin",
+      "role": "Moderatorul",
+      "kind": "interjection",
+      "label": "Intervenția moderatorului",
+      "round": 1,
+      "text": "Vera și Milo se apropie de fapt: amândoi cer urmă și răspundere, doar că Vera vrea garanția înainte de loc, iar Milo acceptă locul cu jurnal. Sana mută firul: nu cine răspunde, ci cine suportă consecințele. Merită urmărit dacă răspunderea juridică și cea umană sunt același lucru.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 748,
+        "completion_tokens": 105,
+        "total_tokens": 853
+      }
+    },
+    {
+      "speaker": 1,
+      "name": "Milo",
+      "role": "Constructorul",
+      "kind": "debate",
+      "label": "Runda 2 din 3",
+      "round": 2,
+      "text": "Sana, punctul tău e cel mai puternic: locul agentului lângă un om răspunzător, nu în locul lui. Aici sunt de acord, dar adaug ceva concret. Propun un prototip de masă cu trei scaune: agentul, operatorul și unul dintre cei afectați. Agentul vorbește doar când operatorul confirmă, iar jurnalul e comun. Costă puțin, un pilot de o lună. Așa vedem unde se rupe răspunderea în practică, nu în teorie.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 874,
+        "completion_tokens": 144,
+        "total_tokens": 1018
+      }
+    },
+    {
+      "speaker": 2,
+      "name": "Sana",
+      "role": "Umanista",
+      "kind": "debate",
+      "label": "Runda 2 din 3",
+      "round": 2,
+      "text": "Milo, punctul tău despre cele trei scaune e cel mai puternic, pentru că mută discuția din teorie în practică. Sunt de acord cu pilotul, dar adaug un lucru: cine alege persoana afectată? Dacă o alege operatorul, scaunul ei devine decor. Vreau ca cel afectat să fie ales de cei care suportă consecințele, nu de cel care propune. Altfel, pilotul măsoară viteza, nu durerea.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 1028,
+        "completion_tokens": 129,
+        "total_tokens": 1157
+      }
+    },
+    {
+      "speaker": 0,
+      "name": "Vera",
+      "role": "Sceptica",
+      "kind": "debate",
+      "label": "Runda 2 din 3",
+      "round": 2,
+      "text": "Sana, ai dreptate cu alegerea celui afectat de cei care suportă consecințele. Dar cine decide cine sunt aceia? Aici e gaura: nimeni nu a numit mecanismul. Un pilot cu trei scaune fără regulă de selecție e tot decor. Propun: tragere la sorți din lista celor afectați, aleasă înainte de ședință, nu după. Altfel operatorul alege convenabilul.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 1145,
+        "completion_tokens": 113,
+        "total_tokens": 1258
+      }
+    },
+    {
+      "speaker": 3,
+      "name": "Orin",
+      "role": "Moderatorul",
+      "kind": "interjection",
+      "label": "Intervenția moderatorului",
+      "round": 2,
+      "text": "Dezacordul real s-a mutat: nu mai e dacă agentul stă la masă, ci cine alege cine stă pe scaunul afectat. Vera cere tragere la sorți dinainte, Sana cere ca alegerea să vină de la cei care suportă consecințele. Milo nu s-a pronunțat încă pe mecanism.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 1249,
+        "completion_tokens": 87,
+        "total_tokens": 1336
+      }
+    },
+    {
+      "speaker": 2,
+      "name": "Sana",
+      "role": "Umanista",
+      "kind": "closing_case",
+      "label": "Runda 3 din 3",
+      "round": 3,
+      "text": "Vera, propunerea ta cu tragerea la sorți e bună, dar listă cine o alcătuiește? Predicția mea: dacă lista o face operatorul, pilotul va raporta succes, iar cei afectați vor afla prea târziu. Aș urmări un singur risc: cine plătește când agentul greșește și omul răspunzător lipsește. Facă lista cei care suportă consecințele, înainte de ședință, și atunci sorții au sens.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 1367,
+        "completion_tokens": 141,
+        "total_tokens": 1508
+      }
+    },
+    {
+      "speaker": 0,
+      "name": "Vera",
+      "role": "Sceptica",
+      "kind": "closing_case",
+      "label": "Runda 3 din 3",
+      "round": 3,
+      "text": "Sana, sunt de acord cu listă, dar cine o validează? Propun un registru public al celor afectați, întocmit de un terț, nu de operator. Predicția mea: fără asta, pilotul va raporta succes, iar primul care plătește greșeala va fi cel care nu a fost niciodată pe listă.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 1496,
+        "completion_tokens": 92,
+        "total_tokens": 1588
+      }
+    },
+    {
+      "speaker": 1,
+      "name": "Milo",
+      "role": "Constructorul",
+      "kind": "closing_case",
+      "label": "Runda 3 din 3",
+      "round": 3,
+      "text": "Vera, Sana, propun concret: registru public făcut de un terț, tragere la sorți înainte de ședință, apoi cele trei scaune. Pilot de o lună, buget mic, dar măsurabil. Riscul pe care îl urmăresc e cine plătește când operatorul lipsește. Dacă acolo se rupe, oprim și reparăm mecanismul, nu discursul.",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 1598,
+        "completion_tokens": 110,
+        "total_tokens": 1708
+      }
+    },
+    {
+      "speaker": 3,
+      "name": "Orin",
+      "role": "Moderatorul",
+      "kind": "closing",
+      "label": "Închidere",
+      "round": 3,
+      "text": "Cel mai puternic punct: toți trei cer urmă și răspundere, iar Milo leagă asta de un pilot concret cu trei scaune.\nDezacordul cel mai ascuțit: cine alcătuiește și validează lista celor afectați, operatorul sau un terț.\nÎntrebarea rămasă deschisă: cine plătește când agentul greșește și operatorul răspunzător lipsește?",
+      "maxTokens": 160,
+      "finishReason": "stop",
+      "usage": {
+        "prompt_tokens": 1702,
+        "completion_tokens": 120,
+        "total_tokens": 1822
+      }
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 13199,
+    "completion_tokens": 1432,
+    "total_tokens": 14631
+  }
+}

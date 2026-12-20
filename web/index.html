@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>life: patru minți la o masă</title>
+    <title>life: four minds at one table</title>
     <meta
       name="description"
-      content="Patru oameni simpli dezbat o întrebare la o masă rotundă și încheie cu o concluzie. Conversația înregistrată vine de la DeepSeek Flash, în română. Live poate folosi DeepSeek Flash sau Gemma 3 local, în browser."
+      content="Four simple people debate a question at a round table and close with a conclusion. The recorded meeting comes from DeepSeek Flash, in English. Live can use DeepSeek Flash or a local Gemma 3 model in your browser, with voices and surprise events."
     />
     <meta name="theme-color" content="#0b0908" />
     <meta name="color-scheme" content="dark" />
@@ -14,51 +14,53 @@
   </head>
   <body>
     <main class="app">
-      <section class="stage" id="stage" aria-label="Masa rotundă în 3D">
+      <section class="stage" id="stage" aria-label="The 3D round table">
         <canvas id="scene" aria-hidden="true"></canvas>
-        <div class="stage-note">Tu stai la locul liber.</div>
+        <div class="stage-note">You sit in the empty chair.</div>
         <div class="stage-error" id="stage-error" hidden></div>
       </section>
 
       <aside class="panel">
         <header class="brand-row">
           <span class="brand-name">life</span>
-          <span class="brand-tag">patru minți<br />la o masă</span>
+          <span class="brand-tag">four minds<br />at one table</span>
         </header>
 
         <section class="hero">
-          <p class="eyebrow">Masa rotundă</p>
-          <h1>Patru oameni.<br />O întrebare.<br /><em>O concluzie.</em></h1>
+          <p class="eyebrow">Round table</p>
+          <h1>Four people.<br />One question.<br /><em>One conclusion.</em></h1>
           <p class="lede">
-            Patru personaje cu temperamente diferite dezbat subiectul ales, iar moderatorul
-            încheie cu o concluzie. Înregistrarea vine de la DeepSeek Flash și este în română. Live poate folosi DeepSeek Flash sau un model Gemma 3 local, în browser.
+            Four characters with different temperaments debate the chosen topic, and the chair
+            closes with a conclusion. The recording comes from DeepSeek Flash and is in English.
+            Live can use DeepSeek Flash or a local Gemma 3 model in your browser, with voices and
+            surprise events.
           </p>
         </section>
 
         <div class="topic-card">
-          <span class="topic-card-label">Subiectul mesei</span>
+          <span class="topic-card-label">Table topic</span>
           <span class="topic-card-text" id="stage-topic-text"></span>
         </div>
 
-        <div class="mode-tabs" role="tablist" aria-label="Modul discuției">
+        <div class="mode-tabs" role="tablist" aria-label="Discussion mode">
           <button id="mode-recorded" class="tab is-active" role="tab" aria-selected="true" type="button">
-            Înregistrare
+            Recorded
           </button>
           <button id="mode-live" class="tab" role="tab" aria-selected="false" type="button">Live</button>
         </div>
 
-        <section class="controls" id="recorded-controls" aria-label="Înregistrare">
+        <section class="controls" id="recorded-controls" aria-label="Recorded meeting">
           <div class="button-row">
-            <button id="toggle" class="btn primary" type="button">Pauză</button>
-            <button id="next" class="btn" type="button">Următorul</button>
-            <button id="restart" class="btn" type="button">De la început</button>
+            <button id="toggle" class="btn primary" type="button">Pause</button>
+            <button id="next" class="btn" type="button">Next</button>
+            <button id="restart" class="btn" type="button">Restart</button>
           </div>
-          <p class="status" id="recorded-status" role="status">Se pregătește înregistrarea.</p>
+          <p class="status" id="recorded-status" role="status">Preparing the recording.</p>
         </section>
 
-        <section class="controls" id="live-controls" aria-label="Discuție live" hidden>
+        <section class="controls" id="live-controls" aria-label="Live discussion" hidden>
           <label class="field">
-            <span>Pune o întrebare la masă</span>
+            <span>Ask the table a question</span>
             <input
               id="live-topic"
               type="text"
@@ -69,42 +71,53 @@
           </label>
           <div class="live-row">
             <label class="field small">
-              <span>Motor</span>
+              <span>Engine</span>
               <select id="live-engine">
-                <option value="local">Local Gemma 3 1B (English)</option>
+                <option value="local">Local Gemma 3 1B</option>
                 <option value="deepseek">DeepSeek Flash</option>
               </select>
             </label>
             <label class="field small">
-              <span>Runde</span>
+              <span>Rounds</span>
               <select id="live-rounds">
-                <option value="2">2 runde</option>
-                <option value="3" selected>3 runde</option>
+                <option value="2">2 rounds</option>
+                <option value="3" selected>3 rounds</option>
               </select>
             </label>
             <div class="live-budget">
-              <span>Buget</span>
-              <strong>160 tokeni / replică</strong>
+              <span>Budget</span>
+              <strong>160 tokens / reply</strong>
             </div>
           </div>
           <progress id="live-progress" max="1" value="0" hidden></progress>
-          <div class="button-row">
-            <button id="live-start" class="btn primary" type="button">Începe discuția</button>
-            <button id="key-btn" class="btn" type="button" hidden>Cheie DeepSeek</button>
+          <div class="twist-row">
+            <label class="check">
+              <input id="live-twist" type="checkbox" checked />
+              <span>Surprise events</span>
+            </label>
+            <button id="live-random" class="btn" type="button">Surprise topic</button>
           </div>
-          <p class="status" id="live-status" role="status">Alege motorul pentru discuția live.</p>
+          <div class="button-row">
+            <button id="live-start" class="btn primary" type="button">Start discussion</button>
+            <button id="key-btn" class="btn" type="button" hidden>DeepSeek key</button>
+            <button id="key-clear" class="btn" type="button" hidden>Delete key</button>
+          </div>
+          <p class="status" id="live-status" role="status">Choose the engine for the live discussion.</p>
         </section>
 
         <section class="transcript-section">
           <div class="transcript-head">
-            <span class="transcript-title">Transcriere</span>
-            <span class="transcript-count" id="transcript-count"></span>
+            <span class="transcript-title">Transcript</span>
+            <div class="transcript-tools">
+              <button id="voice-toggle" class="voice-toggle" type="button" aria-pressed="false" title="Voice via speechSynthesis">Voice: off</button>
+              <span class="transcript-count" id="transcript-count"></span>
+            </div>
           </div>
-          <div class="transcript" id="transcript" role="log" aria-label="Conversația de la masă"></div>
+          <div class="transcript" id="transcript" role="log" aria-label="Table conversation"></div>
         </section>
 
         <footer class="panel-foot">
-          <span>demo open source</span>
+          <span>open source demo</span>
           <a href="https://github.com/olivetty/life" target="_blank" rel="noreferrer">GitHub</a>
         </footer>
       </aside>
@@ -114,25 +127,26 @@
 
     <dialog class="key-dialog" id="key-dialog">
       <form id="key-form">
-        <p class="eyebrow">Discuție live</p>
-        <h2>Cheia ta DeepSeek</h2>
+        <p class="eyebrow">Live discussion</p>
+        <h2>Your DeepSeek key</h2>
         <p class="dialog-copy">
-          Cei patru pot dezbate o întrebare aleasă de tine. Cheia rămâne în acest tab și este
-          trimisă doar la api.deepseek.com. Fiecare răspuns are un buget de 160 de tokeni. Pagina
-          nu are cont și nu are server propriu.
+          The key stays only in this tab's memory until the page reloads and is sent only to
+          api.deepseek.com. I do not save it in the browser. If you can, use a dedicated key with
+          a cost limit. Each reply has a budget of 160 tokens. The page has no account and no
+          server of its own.
         </p>
         <label class="field">
-          <span>Cheie API DeepSeek</span>
+          <span>DeepSeek API key</span>
           <input id="key-input" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." />
         </label>
         <p class="dialog-error" id="key-error" hidden></p>
         <div class="dialog-actions">
           <a class="dialog-link" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">
-            Ia o cheie
+            Get a key
           </a>
           <span class="spacer"></span>
-          <button class="btn" type="button" id="key-cancel">Anulează</button>
-          <button class="btn primary" type="submit" id="key-save">Folosește cheia</button>
+          <button class="btn" type="button" id="key-cancel">Cancel</button>
+          <button class="btn primary" type="submit" id="key-save">Use key</button>
         </div>
       </form>
     </dialog>

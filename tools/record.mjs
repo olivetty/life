@@ -11,7 +11,7 @@ import { cleanCopy } from "../web/src/copy.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const API = "https://api.deepseek.com/chat/completions";
-const DEFAULT_TOPIC = "Ar trebui ca agenții AI să poată lua loc la masă?";
+const DEFAULT_TOPIC = "Should AI agents be allowed to join meetings?";
 
 const { values } = parseArgs({
   options: {
@@ -50,7 +50,7 @@ const rounds = Number(values.rounds ?? 3);
 const maxTokens = Number(values["max-tokens"] ?? 160);
 const model = values.model ?? "deepseek-flash";
 const dryRun = values["dry-run"] === true;
-const out = values.out ? resolve(root, values.out) : dryRun ? null : join(root, "web/src/data/demo-transcript-ro.json");
+const out = values.out ? resolve(root, values.out) : dryRun ? null : join(root, "web/src/data/demo-transcript.json");
 const key = (process.env.DEEPSEEK_API_KEY ?? "").trim();
 if (!dryRun && key.length === 0) {
   console.error("DEEPSEEK_API_KEY is not set. Export it, or pass --dry-run.");
