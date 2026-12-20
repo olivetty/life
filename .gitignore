@@ -1,0 +1,11 @@
+node_modules/
+dist/
+wasm/target/
+sim-wasm/target/
+web/public/kernel.wasm
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+web/public/life-sim.wasm

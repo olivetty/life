@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-label="life: four minds on a living grid">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="20%" r="90%">
+      <stop offset="0" stop-color="#151d30"/>
+      <stop offset="0.5" stop-color="#0a0d16"/>
+      <stop offset="1" stop-color="#05060a"/>
+    </radialGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <filter id="glow2" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+  </defs>
+  <rect width="1200" height="360" rx="28" fill="url(#bg)"/>
+  <g opacity="0.35" stroke="#3b4660" stroke-width="1">
+    <path d="M60 300 H560 M60 320 H560"/>
+  </g>
+  <text x="78" y="200" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="172" fill="#f4efe6">life</text>
+  <text x="84" y="252" font-family="'Courier New', monospace" font-size="20" letter-spacing="3" fill="#cfc8ba">FOUR MINDS ON A LIVING GRID</text>
+  <text x="84" y="288" font-family="'Courier New', monospace" font-size="14" letter-spacing="2" fill="#948e83">CONWAY'S GAME OF LIFE / WEBASSEMBLY / THREE.JS / DEEPSEEK FLASH</text>
+
+  <g transform="translate(890 180)">
+    <circle cx="-74" cy="-62" r="46" fill="#ff6b5e" opacity="0.35" filter="url(#glow)"/>
+    <circle cx="74" cy="-62" r="46" fill="#6aa8ff" opacity="0.35" filter="url(#glow)"/>
+    <circle cx="-74" cy="62" r="46" fill="#7be08a" opacity="0.35" filter="url(#glow)"/>
+    <circle cx="74" cy="62" r="46" fill="#ffd24a" opacity="0.35" filter="url(#glow)"/>
+    <g opacity="0.55" stroke="#f4efe6" stroke-width="2" fill="none">
+      <path d="M-74 -62 L0 0 L74 -62 M-74 62 L0 0 L74 62 M-74 -62 L-74 62 M74 -62 L74 62"/>
+    </g>
+    <rect x="-92" y="-92" width="36" height="36" rx="6" fill="#ff6b5e" transform="rotate(-8 -74 -74)"/>
+    <rect x="56" y="-92" width="36" height="36" rx="6" fill="#6aa8ff" transform="rotate(10 74 -74)"/>
+    <rect x="-92" y="56" width="36" height="36" rx="6" fill="#7be08a" transform="rotate(7 -74 74)"/>
+    <rect x="56" y="56" width="36" height="36" rx="6" fill="#ffd24a" transform="rotate(-6 74 74)"/>
+    <circle cx="0" cy="0" r="12" fill="#f4efe6" opacity="0.9" filter="url(#glow2)"/>
+    <circle cx="0" cy="0" r="5" fill="#f4efe6"/>
+  </g>
+</svg>

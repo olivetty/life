@@ -1,0 +1,16 @@
+[package]
+name = "life-kernel"
+version = "0.1.0"
+edition = "2021"
+description = "The meeting protocol behind life: who speaks, what they see, and the budget for every reply."
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
