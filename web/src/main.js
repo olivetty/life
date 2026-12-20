@@ -440,7 +440,7 @@ function looksLikeDirectAddress(remainder) {
   if (!start) return false;
   // "Sana, how do we pay for this?" is a real direct address. "Sana, she is
   // explaining why..." is the local model writing another actor's line.
-  return !/^(he|she|they|it|the|this|that|there|one|someone|everyone|another|milo|vera|sana|orin)\b/.test(start);
+  return !/^(he|she|they|it|the|this|that|there|one|someone|everyone|another|new|surprise|unexpected|milo|vera|sana|orin)\b/.test(start);
 }
 
 function cleanSpeakerReply(raw, speakerId, eventText = null) {
@@ -461,7 +461,8 @@ function cleanSpeakerReply(raw, speakerId, eventText = null) {
     .filter(Boolean);
   const kept = [];
   for (const line of lines) {
-    if (/surprise event|new development|unexpected development/i.test(line)) continue;
+    if (/^(surprise event|new development|unexpected development)\b/i.test(line)) continue;
+    if (/surprise event/i.test(line)) continue;
     if (/^(reply in|write only|you are |do not |react to|stay in character|output only)/i.test(line)) continue;
     if (otherNames.some((name) => new RegExp(`^${escapeRegExp(name)}\\s*:\\s*`, "i").test(line))) break;
     const addressed = otherNames.find((name) =>
