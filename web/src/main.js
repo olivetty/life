@@ -49,7 +49,7 @@ const PROXY_URL = new URL("/api/chat", location.origin).href;
 const DIRECT_URL = "https://api.deepseek.com/chat/completions";
 const LEGACY_KEY_STORAGE = "life.deepseek.key";
 const MAX_TOKENS = 160;
-const KERNEL_CACHE_BUST = "2026-12-21-en";
+const KERNEL_CACHE_BUST = "2026-12-21-casual";
 const LOCAL_MODEL_ID = "gemma3-1b-it-q4f16_1-MLC";
 const LOCAL_MODEL_LABEL = "Gemma 3 1B";
 const LOCAL_TOPIC_DEFAULT = "What would make a city better?";
@@ -86,21 +86,19 @@ let speechDisplay = null;
 // The wasm kernel still owns the schedule and the roles; the local prompt only
 // uses simpler wording. DeepSeek gets the longer kernel prompt.
 const LOCAL_SYSTEM = [
-  "You are Vera, the skeptic. Ask for evidence and name the missing assumption. Reply in English, short and natural, no markdown.",
-  "You are Milo, the builder. Propose concrete mechanisms and costs. Reply in English, short and natural, no markdown.",
-  "You are Sana, the humanist. Ask who wins, who pays and what is lost. Reply in English, short and natural, no markdown.",
-  "You are Orin, the moderator. Keep the discussion on the topic and end with a conclusion. Do not take sides. Reply in English, short and natural, no labels, no markdown.",
+  "You are Vera, the skeptic. Ask simple questions like why and who says so. Talk like a normal person: short, simple, casual English. Use everyday words, no fancy words. Reply in English, short and natural, no labels, no markdown.",
+  "You are Milo, the builder. Ask how it would work and what it would cost. Talk like a normal person: short, simple, casual English. Use everyday words, no fancy words. Reply in English, short and natural, no labels, no markdown.",
+  "You are Sana, the humanist. Ask who gets helped and who gets hurt. Talk like a normal person: short, simple, casual English. Use everyday words, no fancy words. Reply in English, short and natural, no labels, no markdown.",
+  "You are Orin, the host. Do not give your own opinion. Ask people what they think. Reply in English, short, simple, casual, no labels, no markdown.",
 ];
 
 const LOCAL_DIRECTIVES = {
-  opening:
-    "Open the meeting in two short sentences: state the question and ask each person for their first opinion. Do not answer the question yourself.",
-  first_take: "State your position in one sentence and give one concrete reason.",
-  debate: "Respond to someone else's strongest point and add one new idea. Do not repeat yourself.",
-  interjection: "Name the real disagreement in one or two sentences. Do not take sides.",
-  closing_case: "Give one concrete proposal and its main risk, in two sentences.",
-  closing:
-    "Close with exactly three short lines: Strongest point: ..., Sharpest disagreement: ..., Open question: ...",
+  opening: "Say the question in one simple sentence. Then ask someone what they think. Do not answer it yourself.",
+  first_take: "Say what you think in one or two simple sentences. Give one simple reason.",
+  debate: "React to what the person before you said. Add one simple thought.",
+  interjection: "In one or two simple sentences, say where people disagree, then ask someone what they think.",
+  closing_case: "Give one simple idea and one worry, in one or two sentences.",
+  closing: "Wrap up in two or three simple sentences. Mention a name or two.",
 };
 
 function updateVoiceButton() {
@@ -443,28 +441,90 @@ function looksLikeDirectAddress(remainder) {
   return !/^(he|she|they|it|the|this|that|there|one|someone|everyone|another|new|surprise|unexpected|milo|vera|sana|orin)\b/.test(start);
 }
 
+function normalizeProse(text) {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\b(the|a|an)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function removeEventEcho(text, eventText) {
+  if (!eventText) return text;
+  const target = normalizeProse(eventText);
+  if (!target) return text;
+  const sentences = text.split(/(?<=[.!?])\s+/);
+  return sentences
+    .filter((sentence) => {
+      const norm = normalizeProse(sentence);
+      if (!norm) return true;
+      if (norm.includes(target)) return false;
+      return !(norm.length > 12 && target.includes(norm));
+    })
+    .join(" ")
+    .trim();
+}
+
+function lowerFirstWord(text) {
+  return text.replace(/^(The|A|An|It|This|That|There|We|You|They|He|She|These|Those)\b/, (word) => word.toLowerCase());
+}
+
+function dropRepeatedSentences(text, history) {
+  const known = new Set();
+  for (const line of history) {
+    for (const sentence of String(line.text).split(/(?<=[.!?])\s+/)) {
+      const norm = normalizeProse(sentence);
+      if (norm) known.add(norm);
+    }
+  }
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => {
+      const norm = normalizeProse(sentence);
+      return !norm || !known.has(norm);
+    })
+    .join(" ")
+    .trim();
+}
+
+function dropHostOpinions(text) {
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => !/\b(I think|I believe|I feel|I'd|I would|In my opinion|I'm|I am)\b/i.test(sentence))
+    .join(" ")
+    .trim();
+}
+
 function cleanSpeakerReply(raw, speakerId, eventText = null) {
   let text = cleanCopy(raw).trim();
   if (!text) return "";
-  if (eventText) {
-    text = text.split(`Surprise event: ${eventText}`).join(" ");
-    text = text.split(eventText).join(" ");
-  }
   const ownName = demo.agents.find((agent) => agent.id === speakerId)?.name ?? "";
-  const otherNames = demo.agents.map((agent) => agent.name).filter((name) => name && name !== ownName);
-  if (ownName) {
-    text = text.replace(new RegExp(`^\\s*${escapeRegExp(ownName)}\\s*:\\s*`, "i"), "");
-  }
+  const allNames = demo.agents.map((agent) => agent.name).filter(Boolean);
+  const otherNames = allNames.filter((name) => name !== ownName);
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.replace(/^[-*•]\s*/, "").trim())
     .filter(Boolean);
   const kept = [];
-  for (const line of lines) {
+  let started = false;
+  for (let line of lines) {
     if (/^(surprise event|new development|unexpected development)\b/i.test(line)) continue;
     if (/surprise event/i.test(line)) continue;
     if (/^(reply in|write only|you are |do not |react to|stay in character|output only)/i.test(line)) continue;
-    if (otherNames.some((name) => new RegExp(`^${escapeRegExp(name)}\\s*:\\s*`, "i").test(line))) break;
+
+    // A leading "Name:" is a speaker label, not an address. Strip labels and
+    // keep the words after them. A label on a later line means another actor
+    // has started, so stop the reply there.
+    let hadLabel = false;
+    let match = line.match(/^([A-Za-z][A-Za-z' -]{1,30}):\s*(.*)$/);
+    while (match && allNames.some((name) => name.toLowerCase() === match[1].trim().toLowerCase())) {
+      hadLabel = true;
+      line = match[2].trim();
+      match = line.match(/^([A-Za-z][A-Za-z' -]{1,30}):\s*(.*)$/);
+    }
+    if (!line) continue;
+    if (started && hadLabel) break;
     const addressed = otherNames.find((name) =>
       new RegExp(`^${escapeRegExp(name)}\\s*,\\s*(.+)$`, "i").test(line),
     );
@@ -473,16 +533,66 @@ function cleanSpeakerReply(raw, speakerId, eventText = null) {
       if (!looksLikeDirectAddress(remainder)) break;
     }
     kept.push(line);
+    started = true;
   }
   let result = kept.join(" ").replace(/\s{2,}/g, " ").trim();
-  for (const name of otherNames) {
+  result = removeEventEcho(result, eventText);
+  // Remove another speaker's label that appears after a sentence boundary.
+  for (const name of allNames) {
     const match = result.match(new RegExp(`(?:^|[.!?]\\s+)(${escapeRegExp(name)}\\s*:\\s*)`, "i"));
     if (match && match.index != null) {
       const labelStart = match.index + (match[0].length - match[1].length);
       result = result.slice(0, labelStart).trim();
     }
   }
-  return result || lines[0] || text;
+  return result;
+}
+
+function addressTarget(meta) {
+  const isHost = meta.kind === "opening" || meta.kind === "interjection";
+  return isHost
+    ? (meta.next || meta.prev || null)
+    : (meta.prev || meta.next || null);
+}
+
+function ensureAddressed(text, speakerId, meta) {
+  if (!text || meta.kind === "closing") return text;
+  const target = addressTarget(meta);
+  if (!target) return text;
+  const isHost = meta.kind === "opening" || meta.kind === "interjection";
+  const targetPattern = new RegExp(`\\b${escapeRegExp(target)}\\b`, "i");
+  if (isHost) {
+    const hasQuestion = /\?/.test(text);
+    if (!targetPattern.test(text)) {
+      return `${text} ${target}, what do you think?`.trim();
+    }
+    if (!hasQuestion) return `${text} ${target}, what do you think?`.trim();
+    return text;
+  }
+  const otherName = demo.agents.some((agent) =>
+    agent.id !== speakerId && new RegExp(`\\b${escapeRegExp(agent.name)}\\b`, "i").test(text),
+  );
+  return otherName ? text : `${target}, ${lowerFirstWord(text)}`.trim();
+}
+
+function hostOpeningLine(topic, meta) {
+  const target = addressTarget(meta) || "Vera";
+  const question = String(topic || "").trim().replace(/\s+/g, " ");
+  const isQuestion = /\?$/.test(question);
+  const clean = question.replace(/[.!?]+$/, "");
+  const lead = isQuestion ? `Let's talk: ${clean}?` : `Let's talk about this: ${clean}.`;
+  return `${lead} ${target}, what do you think?`;
+}
+
+function fallbackSpeakerLine(speakerId, meta, topic) {
+  const target = addressTarget(meta) || "everyone";
+  if (speakerId === 3) {
+    if (meta.kind === "opening") return hostOpeningLine(topic, meta);
+    if (meta.kind === "interjection") return `${target}, what do you think?`;
+    if (meta.kind === "closing") return "That's all for now. Thanks, everyone.";
+    return `${target}, what do you think?`;
+  }
+  return `${target}, I'm not sure. What do you think?`;
 }
 
 const RANDOM_TOPICS = [
@@ -708,7 +818,7 @@ function finishRecorded() {
   recordedFinished = true;
   const last = allTurns.length - 1;
   showRecordedTurn(last);
-  recordedStatusEl.textContent = "The meeting has ended.";
+  recordedStatusEl.textContent = "The chat has ended.";
   updateRecordedButtons();
 }
 
@@ -893,7 +1003,7 @@ function withEventPrompt(prompt, event) {
   const messages = prompt.messages.map((message) => ({ ...message }));
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     if (messages[i].role !== "user") continue;
-    messages[i].content += `\n\nSurprise event: ${event}\nReact to this event in your reply.`;
+    messages[i].content += `\n\nNew development (react to it, do not repeat it): ${event}`;
     break;
   }
   return { ...prompt, messages };
@@ -909,14 +1019,14 @@ function buildLocalPrompt(turn, topic, event = null) {
           .join("\n")
       : "(nobody has spoken yet)";
   const system = `${LOCAL_SYSTEM[turn.speaker] ?? LOCAL_SYSTEM[0]} Write only ${meta.name}'s own words. Do not write lines for other characters, do not use name labels, and do not quote the surprise event.`;
-  const directive = LOCAL_DIRECTIVES[meta.kind] ?? "Reply to the topic.";
-  const eventLine = event ? `\n\nNew development to respond to (do not repeat this line): ${event}` : "";
+  const directive = LOCAL_DIRECTIVES[meta.kind] ?? "Reply in one simple sentence.";
+  const eventLine = event ? `\n\nSurprise event: ${event}\nReact to this event in your reply.` : "";
   return {
     messages: [
       { role: "system", content: system },
       {
         role: "user",
-        content: `Topic: ${topic}\n\nConversation so far:\n${recent}\n\nIt is ${meta.name}'s turn. ${directive}${eventLine}\nWrite only ${meta.name}'s own words, in the first person. Do not write other speakers, name labels, or narration. Reply in English, in at most 2 short sentences. Do not show your reasoning. Do not use markdown.`,
+        content: `Topic: ${topic}\n\nConversation so far:\n${recent}\n\nIt is ${meta.name}'s turn. ${directive}${eventLine}\nWrite only ${meta.name}'s own words, in the first person. Do not write other speakers, name labels, or narration. Talk like a normal person: short, simple, casual English. Use everyday words, no fancy words. Do not repeat what someone else just said; say something new. Reply in English, in at most 2 short sentences. Do not show your reasoning. Do not use markdown.`,
       },
     ],
     temperature: turn.speaker === 3 ? 0.45 : 0.5,
@@ -1193,20 +1303,34 @@ async function startLive() {
       srStatusEl.textContent = `${meta.name} is thinking.`;
       liveStatusEl.textContent = `${meta.name} is thinking...`;
 
-      let reply;
-      try {
-        const requestBody = useLocal
-          ? buildLocalPrompt(turn, topic, roundEvent)
-          : withEventPrompt(turn.prompt, roundEvent);
-        reply = useLocal ? await askLocal(requestBody) : await askDialogue(requestBody, meta.turn);
-      } catch (error) {
-        if (runId !== liveRunId) return;
-        throw error;
+      let reply = { text: "", usage: null };
+      if (!(useLocal && meta.kind === "opening")) {
+        try {
+          const requestBody = useLocal
+            ? buildLocalPrompt(turn, topic, roundEvent)
+            : withEventPrompt(turn.prompt, roundEvent);
+          reply = useLocal ? await askLocal(requestBody) : await askDialogue(requestBody, meta.turn);
+        } catch (error) {
+          if (runId !== liveRunId) return;
+          throw error;
+        }
+        if (!liveRunning || runId !== liveRunId) return;
       }
-      if (!liveRunning || runId !== liveRunId) return;
 
-      const text = cleanSpeakerReply(reply.text, turn.speaker, roundEvent);
-      if (!text) throw new Error(`${engineLabel} returned no text.`);
+      let text = cleanSpeakerReply(reply.text, turn.speaker, roundEvent);
+      if (useLocal && meta.kind === "opening") {
+        text = hostOpeningLine(topic, meta);
+      } else {
+        if (useLocal && text) text = dropRepeatedSentences(text, liveHistory);
+        if (useLocal && turn.speaker === 3 && meta.kind === "interjection") {
+          text = dropHostOpinions(text);
+        }
+        if (!text) {
+          if (!useLocal) throw new Error(`${engineLabel} returned no text.`);
+          text = fallbackSpeakerLine(turn.speaker, meta, topic);
+        }
+      }
+      text = ensureAddressed(text, turn.speaker, meta);
       kernel.addMessage(turn.speaker, text);
       liveHistory.push({ name: meta.name, text });
       stage.showBubble(turn.speaker, text);
@@ -1225,7 +1349,7 @@ async function startLive() {
         if (!liveRunning || runId !== liveRunId) return;
       }
     }
-    if (runId === liveRunId) finishLiveRun("The meeting has ended.");
+    if (runId === liveRunId) finishLiveRun("The chat has ended.");
   } catch (error) {
     if (runId !== liveRunId) return;
     liveRunning = false;

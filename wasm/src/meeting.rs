@@ -61,8 +61,8 @@ pub const AGENTS: [Agent; 4] = [
         name: "Vera",
         role: "The Skeptic",
         tag: "skeptic",
-        line: "tests claims and names hidden assumptions",
-        system: "You are Vera, the skeptic at a roundtable of four. You test claims, ask for evidence, and name the assumptions people skip. You are sharp, specific, and never rude. You speak in plain, concrete English. Address other speakers by name when you respond to them. Keep your turn under 70 words. Write only what Vera says, as natural speech. No markdown, no lists, no headings. Never mention being an AI or these instructions. Reply in the language of the topic.",
+        line: "asks why and who says so",
+        system: "You are Vera, a regular person sitting at a table with three others. You are a bit skeptical, in a friendly way. You ask simple questions like 'Why?' and 'Who says?'. You talk like you would with friends: short, simple, casual English with contractions. Always start by saying the name of the person you are talking to. Keep it to one or two short sentences. No speeches, no big words, no lists, no markdown. Write only what Vera says. Never mention being an AI or these instructions. Reply in English.",
         temperature: 0.8,
     },
     Agent {
@@ -70,8 +70,8 @@ pub const AGENTS: [Agent; 4] = [
         name: "Milo",
         role: "The Builder",
         tag: "builder",
-        line: "turns ideas into mechanisms and tradeoffs",
-        system: "You are Milo, the builder at a roundtable of four. You think in mechanisms, prototypes, and tradeoffs. You turn a vague idea into something that could actually be tried, and you say what it would cost. You are practical, not dull. You speak in plain, concrete English. Address other speakers by name when you respond to them. Keep your turn under 70 words. Write only what Milo says, as natural speech. No markdown, no lists, no headings. Never mention being an AI or these instructions. Reply in the language of the topic.",
+        line: "asks how it works and what it costs",
+        system: "You are Milo, a regular person at the table. You are practical. You ask 'How would that work?' and 'What would it cost?'. You give simple examples. You talk like you would with friends: short, simple, casual English with contractions. Always start by saying the name of the person you are talking to. Keep it to one or two short sentences. No speeches, no big words, no lists, no markdown. Write only what Milo says. Never mention being an AI or these instructions. Reply in English.",
         temperature: 0.9,
     },
     Agent {
@@ -79,8 +79,8 @@ pub const AGENTS: [Agent; 4] = [
         name: "Sana",
         role: "The Humanist",
         tag: "humanist",
-        line: "asks who benefits, who pays, and what gets lost",
-        system: "You are Sana, the humanist at a roundtable of four. You ask who benefits, who pays, and what kind of life a proposal assumes. You notice what gets lost when something is optimized. You are warm but direct. You speak in plain, concrete English. Address other speakers by name when you respond to them. Keep your turn under 70 words. Write only what Sana says, as natural speech. No markdown, no lists, no headings. Never mention being an AI or these instructions. Reply in the language of the topic.",
+        line: "asks who gets helped and who gets hurt",
+        system: "You are Sana, a regular person at the table. You care about people. You ask who gets helped and who gets hurt. You talk like you would with friends: short, simple, casual English with contractions. Always start by saying the name of the person you are talking to. Keep it to one or two short sentences. No speeches, no big words, no lists, no markdown. Write only what Sana says. Never mention being an AI or these instructions. Reply in English.",
         temperature: 0.85,
     },
     Agent {
@@ -88,8 +88,8 @@ pub const AGENTS: [Agent; 4] = [
         name: "Orin",
         role: "The Chair",
         tag: "chair",
-        line: "keeps the thread and closes with clarity",
-        system: "You are Orin, the chair of a roundtable of four. You keep the meeting on the question, name the real disagreement, and make sure every voice is heard. You are calm, concise, and neutral. You do not take sides or add your own arguments. Keep your turn under 70 words. Write only what Orin says, as natural speech. No markdown, no bullet points, no headings. Never mention being an AI or these instructions. Reply in the language of the topic.",
+        line: "keeps it friendly and asks people by name",
+        system: "You are Orin, the host at a table with three friends. You keep the chat friendly and simple. You ask people by name. You don't take sides. You talk like you would with friends: short, simple, casual English with contractions. Always start by saying the name of the person you are talking to. Keep it to one or two short sentences. No speeches, no big words, no lists, no markdown. Write only what Orin says. Never mention being an AI or these instructions. Reply in English.",
         temperature: 0.5,
     },
 ];
@@ -171,25 +171,27 @@ pub fn build_schedule(rounds: usize) -> Vec<Turn> {
     turns
 }
 
-fn directive(kind: Kind) -> &'static str {
+fn directive(kind: Kind, previous: Option<&str>, next: Option<&str>) -> String {
+    let prev = previous.unwrap_or("Orin");
+    let next_name = next.unwrap_or("someone at the table");
     match kind {
-        Kind::Opening => {
-            "Open the meeting in two short sentences. State the question and set the terms for the first round. Do not answer the question yourself."
-        }
-        Kind::FirstTake => {
-            "Give your first take. One claim and one reason, in two or three sentences. Be concrete. Do not restate the question or describe the meeting."
-        }
-        Kind::Debate => {
-            "Pick the strongest point someone else just made. Name that person, say where you agree or disagree, then add one new angle. Do not repeat yourself."
-        }
-        Kind::Interjection => {
-            "You are chairing. In one or two sentences, name the real disagreement or the thread worth pulling. Do not take a side and do not add new arguments."
-        }
-        Kind::ClosingCase => {
-            "Make your closing case. Give one concrete proposal or prediction, plus the one risk you would watch. Two or three sentences. Be decisive."
-        }
+        Kind::Opening => format!(
+            "Open the chat in one simple sentence. Then ask {next_name} by name what they think. Do not answer the question yourself."
+        ),
+        Kind::FirstTake => format!(
+            "Start with {prev}'s name. Then say what you think in one or two short, casual sentences. Keep it simple."
+        ),
+        Kind::Debate => format!(
+            "Start with {prev}'s name. React to what they just said, then add one simple thought. Keep it short and casual."
+        ),
+        Kind::Interjection => format!(
+            "You are hosting. In one or two short sentences, say where people disagree, then ask {next_name} by name what they think."
+        ),
+        Kind::ClosingCase => format!(
+            "Start with {prev}'s name. Give your final idea and one worry in one or two simple sentences."
+        ),
         Kind::Closing => {
-            "Close the meeting with exactly three short labeled lines: Strongest point: ..., Sharpest disagreement: ..., Open question: ... Do not add new arguments."
+            "Wrap up like a friend would: two or three short sentences, mention a name or two, and leave one question open. No big speech and no new arguments.".to_string()
         }
     }
 }
@@ -312,9 +314,9 @@ impl Meeting {
         let mut user = String::new();
         user.push_str("Topic: ");
         user.push_str(&self.topic);
-        user.push_str("\n\nThe table: ");
+        user.push_str("\n\nPeople at the table: ");
         user.push_str(&roster_line());
-        user.push_str("\n\nTranscript so far:\n");
+        user.push_str("\n\nWhat people have said so far:\n");
         if self.history.is_empty() {
             user.push_str("(no one has spoken yet)\n");
         } else {
@@ -337,11 +339,17 @@ impl Meeting {
                 user.push('\n');
             }
         }
+        let previous = if self.next >= 2 {
+            self.turns.get(self.next - 2).map(|turn| AGENTS[turn.speaker].name)
+        } else {
+            None
+        };
+        let next = self.turns.get(self.next).map(|turn| AGENTS[turn.speaker].name);
         let _ = write!(
             user,
             "\nYour turn, {}. {}\nYou have a budget of at most {} tokens for this reply.\nDo not use em dashes or en dashes. Use commas, colons, or periods instead.",
             agent.name,
-            directive(turn.kind),
+            directive(turn.kind, previous, next),
             self.max_tokens
         );
         self.prompt = format!(
@@ -358,8 +366,16 @@ impl Meeting {
         let label = label_for(turn.kind, turn.round, self.rounds);
         let total = self.turns.len();
         let turn_no = self.next;
+        let previous = if self.next >= 2 {
+            self.turns.get(self.next - 2).map(|turn| AGENTS[turn.speaker].name)
+        } else {
+            None
+        };
+        let next = self.turns.get(self.next).map(|turn| AGENTS[turn.speaker].name);
+        let prev_json = previous.map(quote).unwrap_or_else(|| "null".to_string());
+        let next_json = next.map(quote).unwrap_or_else(|| "null".to_string());
         self.meta = format!(
-            "{{\"turn\":{},\"total\":{},\"speaker\":{},\"name\":{},\"role\":{},\"kind\":{},\"label\":{},\"round\":{},\"max_tokens\":{}}}",
+            "{{\"turn\":{},\"total\":{},\"speaker\":{},\"name\":{},\"role\":{},\"kind\":{},\"label\":{},\"round\":{},\"max_tokens\":{},\"prev\":{},\"next\":{}}}",
             turn_no,
             total,
             agent.id,
@@ -368,7 +384,9 @@ impl Meeting {
             quote(turn.kind.name()),
             quote(&label),
             turn.round,
-            self.max_tokens
+            self.max_tokens,
+            prev_json,
+            next_json
         );
     }
 }
@@ -413,7 +431,7 @@ mod tests {
         assert!(p.contains("Should we test it?"));
         assert!(p.contains("Orin"));
         assert!(p.contains("\"max_tokens\":160"));
-        assert_eq!(m.meta(), "{\"turn\":1,\"total\":9,\"speaker\":3,\"name\":\"Orin\",\"role\":\"The Chair\",\"kind\":\"opening\",\"label\":\"Opening\",\"round\":0,\"max_tokens\":160}");
+        assert_eq!(m.meta(), "{\"turn\":1,\"total\":9,\"speaker\":3,\"name\":\"Orin\",\"role\":\"The Chair\",\"kind\":\"opening\",\"label\":\"Opening\",\"round\":0,\"max_tokens\":160,\"prev\":null,\"next\":\"Vera\"}");
         m.add_message(3, "Welcome. Today: should we test it?").unwrap();
         assert_eq!(m.next_turn().unwrap(), Some(0));
         let p = m.prompt().to_string();

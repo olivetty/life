@@ -1,25 +1,27 @@
 # life
 
-**Four minds at one table. One question. One conclusion.**
+**Four minds at one table. One question. A real chat.**
 
 [Live demo](https://olivetty.github.io/life/) · [How it works](#how-it-works) · [Run it](#run-it) · [Tests](#tests)
 
 ![life: four minds at one table](docs/banner.svg)
 
-Four simple people sit at a round table and debate a question in English. Each one has a different temperament, and the chair opens the meeting, names the real disagreement, and closes with a conclusion. You see them in a clean 3D room with speech bubbles above their heads and the full transcript in a panel beside the table.
+Four simple people sit at a round table and talk about a question in English. Each one has a different temperament. The host opens the chat, asks people by name, and sums up at the end. You see them in a clean 3D room with speech bubbles above their heads and the full transcript in a panel beside the table.
 
-You can watch a recorded meeting without a key, or start a live one on your own topic. Live has two engines: DeepSeek Flash through its API, or Gemma 3 1B running locally in the browser on WebGPU. Every character speaks with a different Chotu TTS voice, with word-level highlighting, and random surprise events can change the course of each round. The turn order, roles, and budget are held by a meeting kernel written in Rust and compiled to WebAssembly.
+You can watch a recorded chat without a key, or start a live one on your own topic. Live has two engines: DeepSeek Flash through its API, or Gemma 3 1B running locally in the browser on WebGPU. Every character speaks with a different Chotu TTS voice, with word-level highlighting, and random surprise events can change the course of each round. The turn order, roles, and budget are held by a meeting kernel written in Rust and compiled to WebAssembly.
 
 ## The four minds
 
 | Name | Role | What they do |
 | --- | --- | --- |
-| Vera | The Skeptic | asks for evidence, finds hidden assumptions, and asks who is accountable |
-| Milo | The Builder | turns ideas into mechanisms, prototypes, and tradeoffs |
-| Sana | The Humanist | asks who benefits, who pays, and what gets lost |
-| Orin | The Chair | keeps the discussion on the question and closes with a conclusion |
+| Vera | The Skeptic | asks why, who says so, and what the proof is |
+| Milo | The Builder | asks how it works, what it costs, and what can be tried |
+| Sana | The Humanist | asks who gets helped, who pays, and who gets hurt |
+| Orin | The Chair | keeps it friendly, asks people by name, and sums up |
 
-The recorded meeting is about **"Should AI agents be allowed to join meetings?"** It has three rounds and 13 replies. You can start another one on your own topic from the **Live** tab.
+They talk like normal people at a table, not like a panel: short, casual sentences, everyday words, and contractions. The host asks the next person by name, and each speaker addresses someone by name in their reply. The prompts live in the kernel for DeepSeek and in `web/src/main.js` for the local model.
+
+The recorded chat is about **"Should AI agents be allowed to join meetings?"** It has three rounds and 13 replies. You can start another one on your own topic from the **Live** tab.
 
 ## How it works
 
@@ -70,7 +72,7 @@ Events are chosen with `Math.random`, so two meetings on the same topic do not l
 
 - **Local development**: start Vite with `DEEPSEEK_API_KEY` in the environment. A small middleware in `vite.config.js` holds the key and forwards `/api/chat`. The browser never sees it.
 - **GitHub Pages**: there is no server. The page asks for the DeepSeek key in a dialog and keeps it only in the current tab's memory. It does not write `sessionStorage` or `localStorage`; it is lost on reload. The **Delete key** button removes it from memory at once. The key is sent only to `api.deepseek.com`.
-- **No key**: the recorded meeting and the local Gemma model still work. DeepSeek asks for a key.
+- **No key**: the recorded chat and the local Gemma model still work. DeepSeek asks for a key.
 
 The key is not in the repo. Do not put a key in a public page that you cannot rotate. When the page is open, a compromised script or browser extension can read the key; the dialog is a demo convenience, not a security boundary. For production, the key should live on a server or proxy and the browser should never see it. If you entered a real key in an earlier version, revoke it and create a dedicated key with a cost limit. Older versions kept the key in `sessionStorage`; the current page removes that old value on load.
 
@@ -133,7 +135,7 @@ web/index.html         the panel, transcript, and key dialog
 tools/
   build-wasm.mjs       cargo build + copy kernel.wasm
   test-kernel.mjs      Node tests on the wasm
-  record.mjs           generate a recorded meeting
+  record.mjs           generate a recorded chat
 docs/banner.svg
 .github/workflows/pages.yml
 ```
@@ -150,7 +152,7 @@ The roundtable was first written in English, then translated to Romanian, and is
 - Live replies are generated and can contain mistakes or awkward phrasing.
 - Live with DeepSeek needs a key. The local mode needs no key but requires WebGPU and downloads about 700 MB.
 - Chotu TTS v0.3 is English-only. It downloads its small model and the onnxruntime-web runtime on first use. The engine has eight voices; the four seats use a fixed set of four.
-- The app does not yet choose a language or a cast of personalities; the four roles are fixed. Surprise events are only in Live, not in the recorded meeting.
+- The app does not yet choose a language or a cast of personalities; the four roles are fixed. Surprise events are only in Live, not in the recorded chat.
 - There is no account, save, or history between visits.
 - The 160-token budget is for the answer; prompts are billed separately by the API. With the local model, generation time takes the place of cost, and the cap could be lowered per turn type.
 
