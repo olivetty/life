@@ -1,137 +1,132 @@
 # life
 
-**Four minds play a Game of Life on a living 3D board.**
+**Patru minți la o masă. O întrebare. O concluzie.**
 
-[Live demo](https://olivetty.github.io/life/) · [Architecture](#how-it-works) · [Run it](#run-it) · [Tests](#tests)
+[Demo live](https://olivetty.github.io/life/) · [Cum funcționează](#cum-funcționează) · [Rulează](#rulează) · [Teste](#teste)
 
-![life banner](docs/banner.svg)
+![life: patru minți la o masă](docs/banner.svg)
 
-Conway's Game of Life, but the board has four owners and four voices. Rook, Atlas, Moss, and Jinx plant gliders, build walls, scatter cells, and talk about it. The board is 64 x 64 and rendered with Three.js. The step runs in Rust/WebAssembly inside a Web Worker. When a DeepSeek key is available, a second worker asks DeepSeek Flash for one short JSON decision at a time. When it is not, the same four minds use their rules.
+Patru oameni simpli stau la o masă rotundă și dezbat o întrebare în română. Fiecare are alt temperament, iar moderatorul deschide ședința, numește dezacordul real și încheie cu o concluzie. Îi vezi într-o cameră 3D curată, cu bule de dialog deasupra capului și transcrierea întreagă într-un panou alăturat.
 
-This is a showcase, not a product. The lines are generated, the strategy is shallow, and the fun is in watching four small tempers fight over a grid.
+Poți urmări o conversație înregistrată fără nicio cheie sau poți porni una live pe subiectul tău. Replicile live vin de la DeepSeek Flash, cu un buget de 160 de tokeni pe răspuns. Ordinea, rolurile și prompturile sunt ținute de un kernel de ședință scris în Rust și compilat în WebAssembly.
 
-## The four minds
+## Cele patru minți
 
-| Mind | Temperament | What it tries | Color |
-| --- | --- | --- | --- |
-| Rook | The Expander | push gliders toward the middle and take room | `#ff6b5e` |
-| Atlas | The Strategist | build blocks and beehives on the way to the leader | `#6aa8ff` |
-| Moss | The Warden | reinforce stable life near its own centre | `#7be08a` |
-| Jinx | The Trickster | scatter cells and drop the odd glider | `#ffd24a` |
+| Nume | Rol | Ce face |
+| --- | --- | --- |
+| Vera | Sceptica | cere dovezi, caută presupunerile ascunse și întreabă cine răspunde |
+| Milo | Constructorul | transformă ideile în mecanisme, prototipuri și compromisuri |
+| Sana | Umanista | întreabă cine câștigă, cine plătește și ce se pierde |
+| Orin | Moderatorul | ține discuția pe întrebare și încheie cu o concluzie |
 
-Every live cell has an owner. A cell that survives keeps its owner. A birth takes the majority owner among its three live neighbours; a tie goes to the nearest mind. Under the colors this is the ordinary Game of Life.
+Discuția înregistrată are ca subiect: **„Ar trebui ca agenții AI să poată lua loc la masă?”** Are trei runde și 13 replici. Poți porni alta, cu alt subiect, din fila **Live**.
 
-## How it works
+## Cum funcționează
 
 ```text
-main thread                         sim worker                     AI worker
-Three.js, HUD, input  <--snapshot--  WASM step, 4 minds,  --ask-->  DeepSeek Flash
-60 FPS                              owners, events        <--JSON--  one call at once
-                                                                   120 output tokens
+main thread                         wasm kernel                       dialogue worker
+Three.js, bule, butoane   <--prompt--  roluri, ordine, buget   --chat-->  DeepSeek Flash
+transcriere, cheie        --reply-->   prompturi, 160 tokeni     <--text--  un singur call
 ```
 
-- **Main thread**: only Three.js, input, and the HUD. It consumes small snapshots (4096 cell bytes plus four agent positions) and never steps the grid or waits for a model.
-- **Sim worker**: owns the grid and the four positions, calls `life-sim.wasm` for every generation, moves the agents, and writes the event text. It runs at 2 to 16 generations per second. The JS step beside the wasm call is a fallback if the module cannot be fetched.
-- **AI worker**: runs at most one DeepSeek request at a time. Each ask carries the generation, counts, positions, recent lines, and one short event like "you trail the board" or "you lost 14 cells since your last turn". The reply must be one JSON object. Timeouts, errors, and a busy worker all fall back to the rule move.
+- **Kernelul WASM** (`wasm/`) ține cele patru roluri, programul ședinței, transcriptul, bugetul și construiește mesajele pentru model. Nu cheamă modelul. Un apel `next_turn` dă vorbitorul, cererea JSON și metadatele; după răspuns, `add_message` adaugă replica în istoric.
+- **Scena 3D** (`web/src/scene.js`) este construită din primitive Three.js: o masă rotundă, scaune, o cameră caldă și patru oameni simpli, cu cap, păr, ochi și brațe sprijinite pe masă. Numele și bulele sunt noduri DOM lipite de punctele din scenă cu `CSS2DRenderer`.
+- **Main thread-ul** (`web/src/main.js`) redă conversația înregistrată, conduce sesiunea live, umple transcrierea și ține dialogul pentru cheie. Nu calculează prompturi și nu ține modelul.
+- **Workerul de dialog** (`web/src/dialogue.worker.js`) face un singur request la rând. În dezvoltare locală trece prin proxy-ul Vite, care ține cheia. Pe un host static vorbește direct cu `api.deepseek.com`, folosind cheia introdusă în pagină.
 
-The AI loop is a one-slot queue: the sim asks one mind at a time. If DeepSeek is slow, the rule move runs and the next turn asks again. Nothing on the main thread waits for it.
+### Bugetul și prompturile
 
-### WebAssembly
+Kernelul cere `max_tokens: 160` pentru fiecare replică și trimite `thinking: {"type":"disabled"}`. Astfel bugetul este pentru textul vizibil, nu pentru raționamentul intern al modelului. Fiecare replică are în prompt subiectul, lista de la masă, conversația de până acum, instrucțiunea pentru momentul ședinței și limita de tokeni. Cei patru trebuie să vorbească doar în română.
 
-`sim-wasm/` is a small Rust crate with one exported step function. The worker allocates two 4096-byte grids and one 32-byte buffer for the four agent positions in the module's linear memory, then calls `life_step`. The wasm owns the per-cell loop, including the owner vote and the nearest-agent tie break. It is about 18 KB.
+Conversația înregistrată din `web/src/data/demo-transcript-ro.json` a fost produsă de același kernel, cu DeepSeek Flash, prin `tools/record.mjs`. Ea se poate reda fără cheie și fără rețea.
 
-WASM is not running the model. The model is a network call. This split is the point: the deterministic, portable part is in the worker and the wasm; the slow, creative part is behind an asynchronous queue.
+### Cheia
 
-### The AI layer
+- **Dezvoltare locală**: pornește Vite cu `DEEPSEEK_API_KEY` în environment. Un middleware mic din `vite.config.js` ține cheia și forwardează `/api/chat`. Browserul nu vede cheia.
+- **GitHub Pages**: nu există server. Pagina cere cheia DeepSeek în tab, o ține în `sessionStorage` și o trimite doar la `api.deepseek.com`. API-ul permite cereri din browser cu CORS.
+- **Fără cheie**: se poate urmări conversația înregistrată. Filă Live cere o cheie pentru a porni.
 
-- **Model**: `deepseek-flash`.
-- **Budget**: `max_tokens: 120` per decision, with `thinking: {"type":"disabled"}`. The 120 tokens are the visible reply; prompt tokens are billed by the API separately. The button tooltip and `window.__lifeAi.lastUsage` show the last reply's actual usage.
-- **Output**: one JSON object, validated in `web/src/ai.worker.js`:
+Cheia nu este în repo. Nu pune într-o pagină o cheie pe care nu o poți roti; dialogul este o comoditate pentru demo, nu o graniță de securitate.
 
-  ```json
-  {"action":"glider","x":20,"y":20,"say":"Atlas, that border is mine."}
-  ```
+## Rulează
 
-  Allowed actions are `glider`, `block`, `beehive`, `scatter`, and `wait`. `say` is limited to 160 characters and cleaned of em dashes and en dashes.
-- **One model, four voices**: the system prompt carries the four temperaments and tells the current mind what to do. The worker keeps a short shared history of recent lines and the current board state. Separate per-agent memory is on the roadmap.
-- **Events**: the sim computes a short event string for the current mind (`describeEvent` in `web/src/sim.worker.js`). It is context, not a script.
-- **Fallback**: any failure in parsing, timing, or transport sends the mind back to its rule.
-
-### Keys
-
-- **Local dev with a key**: start Vite with `DEEPSEEK_API_KEY` set. A tiny Vite middleware holds the key and forwards `/api/chat` to DeepSeek. The browser never sees the key.
-- **Static build and GitHub Pages**: there is no server. The page asks the visitor for a DeepSeek key, stores it in `sessionStorage` for that tab, and sends it directly to `api.deepseek.com` (the API allows browser CORS for this origin pattern). The key is never committed and is not written to localStorage. The dialog explains this before the key is used.
-- **No key**: the four rule-based minds still run.
-
-Do not put a key you cannot rotate into any web page. The key dialog is a convenience for a demo, not a security boundary.
-
-## Run it
-
-Prerequisites: Node 24, pnpm, and a Rust toolchain with the `wasm32-unknown-unknown` target. `rust-toolchain.toml` pins stable and the target.
+Ai nevoie de Node 24, pnpm și Rust cu ținta `wasm32-unknown-unknown`. `rust-toolchain.toml` fixează toolchain-ul stable și ținta.
 
 ```bash
 pnpm install
-pnpm build:sim            # builds web/public/life-sim.wasm
+pnpm build:kernel               # construiește wasm/src -> web/public/kernel.wasm
 DEEPSEEK_API_KEY=sk-... pnpm dev
 ```
 
-Open `http://127.0.0.1:5173`. With the environment key, the controls show `AI: on` and DeepSeek Flash picks moves. Leave the key out and the page still works: click `AI: key` and paste one into the dialog, or stay on rules.
+Deschide `http://127.0.0.1:5173`. Fără cheie în environment, pagina merge în continuare: redă conversația înregistrată, iar la Live îți cere cheia în dialog.
 
-Production build:
+Build de producție:
 
 ```bash
-pnpm build                # sim wasm + Vite bundle into dist/
+pnpm build                      # kernel wasm + Vite în dist/
 pnpm preview
 ```
 
-## Tests
+## Teste
 
 ```bash
-pnpm test                                  # builds life-sim.wasm, tests the artifact in Node
-cargo test --manifest-path sim-wasm/Cargo.toml   # tests the Rust step natively
+pnpm test                                      # construiește kernel.wasm și rulează testele Node
+cargo test --manifest-path wasm/Cargo.toml     # testele Rust ale kernelului
 ```
 
-The tests cover the glider after four generations, the blinker, the block, majority ownership on birth, and the nearest-agent tie break. The Node tests exercise the exact wasm file the browser loads.
+Testele acoperă programul ședinței (deschidere, runde, replica moderatorului, închidere), rolurile din manifest, promptul cu bugetul de 160 de tokeni, escaparea JSON și erorile. Testele Node rulează pe wasm-ul exact pe care îl încarcă pagina.
 
-## Project layout
+Experimentul Game of Life are testele lui separate: `pnpm test:life` și `cargo test --manifest-path sim-wasm/Cargo.toml`.
+
+## Structura
 
 ```text
-sim-wasm/            Rust Game of Life step, built to wasm32
-web/
-  src/
-    agents.js        the four minds, colors, homes, grid size
-    sim.worker.js    grid, rules, movement, events, wasm call
-    ai.worker.js     one DeepSeek Flash request at a time
-    scene.js         Three.js board, instanced cells, agent bodies, CSS2D labels
-    main.js          workers, HUD, controls, key dialog, snapshots
-    styles.css       HUD, bubbles, dialog
-  public/life-sim.wasm   built artifact, ignored by git
+wasm/                  kernelul de ședință (Rust, cdylib)
+  src/meeting.rs       roluri, program, transcript, prompturi
+  src/abi.rs           interfața către wasm
+web/src/
+  main.js              redare, sesiune live, transcriere, dialog cheie
+  scene.js             camera 3D, masa, cele patru personaje, bule
+  personas.js          culori, ten, păr, locuri la masă
+  kernel-core.js       încărcarea kernelului în browser și Node
+  dialogue.worker.js   un request la DeepSeek Flash
+  data/demo-transcript-ro.json   conversația înregistrată
+web/index.html         panoul, transcrierea, dialogul cheie
 tools/
-  build-sim.mjs      cargo build + copy the wasm
-  test-sim.mjs       Node tests against the wasm
-vite.config.js       dev server, local /api/info and /api/chat
+  build-wasm.mjs       cargo build + copiere kernel.wasm
+  test-kernel.mjs      teste Node pe wasm
+  record.mjs           generează o conversație înregistrată
+docs/banner.svg
 .github/workflows/pages.yml
 ```
 
-### Earlier prototype
+### Istoric
 
-The `wasm/` crate, `web/src/kernel-core.js`, `web/src/data/demo-transcript.json`, `tools/build-wasm.mjs`, `tools/record.mjs`, and `tools/test-kernel.mjs` are from an earlier roundtable prototype: four persona prompts around a table, recorded with DeepSeek. They are kept for history and are not loaded by this page. The `wasm` scripts in `package.json` still build that prototype.
+Prima variantă a proiectului a fost un Game of Life colorat, cu patru boți pe o grilă și un pas în WebAssembly. Fișierele ei sunt păstrate în `archive/game-of-life/` și în `sim-wasm/`; pagina principală nu le mai încarcă. Varianta engleză veche a mesei rotunde este în `archive/roundtable-en/`. Git păstrează tot.
 
-## Roadmap
+## Limitări
 
-- Per-agent memory arrays and a real event queue (births, deaths, collisions, glider sightings).
-- Optional WebLLM/WebGPU provider so a visitor can run a small local model without a key.
-- Click a cell to plant, clear, or throw an event at the table.
-- Shareable seeds and a recorded run.
-- A better agent that actually studies the board instead of aiming at a centroid.
+- Personajele sunt construite din forme simple, cu animații mici. Nu sunt modele sculptate.
+- Replicile live sunt generate; pot conține greșeli sau formulări neîndemânatice.
+- Live are nevoie de o cheie DeepSeek. Fără cheie rămâne conversația înregistrată.
+- Nu există cont, salvare sau istoric între vizite.
+- Bugetul de 160 de tokeni este pentru răspuns; prompturile sunt facturate separat de API.
 
-## Credits
+## Pași următori
 
-- [Three.js](https://threejs.org/) for the stage.
-- [DeepSeek](https://www.deepseek.com/) for the Flash API.
-- Instrument Serif, Instrument Sans, and IBM Plex Mono via [Fontsource](https://fontsource.org/).
-- John Conway for the rules.
+- Un provider local WebLLM/WebGPU ca alternativă fără cheie.
+- Gestică mai clară și o cameră care urmărește vorbitorul.
+- Memorie separată pentru fiecare personaj.
+- Export al transcrierii și subiecte salvate.
+- Voci în browser, opțional.
 
-## License
+## Credite
 
-MIT. See [LICENSE](LICENSE).
+- [Three.js](https://threejs.org/) pentru scenă.
+- [DeepSeek](https://www.deepseek.com/) pentru Flash API.
+- Instrument Serif, Instrument Sans și IBM Plex Mono prin [Fontsource](https://fontsource.org/).
+- John Conway pentru Game of Life, experimentul din prima variantă.
+
+## Licență
+
+MIT. Vezi [LICENSE](LICENSE).

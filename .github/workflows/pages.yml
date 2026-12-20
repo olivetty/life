@@ -35,7 +35,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: cargo test --manifest-path sim-wasm/Cargo.toml
+      - run: cargo test --manifest-path wasm/Cargo.toml
 
       - run: pnpm test
 

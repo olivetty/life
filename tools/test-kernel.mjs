@@ -18,7 +18,7 @@ test("the manifest has the four agents", () => {
   const manifest = k.manifest();
   assert.equal(manifest.length, 4);
   assert.deepEqual(manifest.map((a) => a.name), ["Vera", "Milo", "Sana", "Orin"]);
-  assert.deepEqual(manifest.map((a) => a.role), ["The Skeptic", "The Builder", "The Humanist", "The Chair"]);
+  assert.deepEqual(manifest.map((a) => a.role), ["Sceptica", "Constructorul", "Umanista", "Moderatorul"]);
   assert.equal(k.totalTurns(), -1);
 });
 
@@ -37,7 +37,7 @@ test("a two-round meeting has nine turns in the expected order", () => {
     assert.equal(turn.meta.max_tokens, 160);
     assert.equal(turn.meta.total, 9);
     assert.equal(turn.meta.turn, seen.length);
-    assert.match(turn.prompt.messages[1].content, /at most 160 tokens for this reply/);
+    assert.match(turn.prompt.messages[1].content, /cel mult 160 tokeni pentru acest răspuns/);
     k.addMessage(turn.speaker, `Reply ${seen.length} from ${turn.meta.name}.`);
   }
   assert.deepEqual(seen, [3, 0, 1, 2, 3, 1, 2, 0, 3]);
@@ -54,9 +54,9 @@ test("the next speaker sees what the previous one said", () => {
   const second = k.nextTurn();
   assert.equal(second.speaker, 0);
   assert.match(second.prompt.messages[1].content, /Orin: Welcome\. The question is a test\./);
-  assert.match(second.prompt.messages[0].content, /You are Vera/);
+  assert.match(second.prompt.messages[0].content, /Ești Vera/);
   assert.equal(second.prompt.max_tokens, 120);
-  assert.equal(second.meta.label, "Round 1 of 1");
+  assert.equal(second.meta.label, "Runda 1 din 1");
 });
 
 test("quotes, newlines, and emoji survive the round trip", () => {
@@ -70,32 +70,32 @@ test("quotes, newlines, and emoji survive the round trip", () => {
   const second = k.nextTurn();
   assert.equal(second.speaker, 0);
   assert.ok(second.prompt.messages[1].content.includes(`Orin: ${reply}`));
-  assert.ok(second.prompt.messages[1].content.includes(`Topic: ${topic}`));
+  assert.ok(second.prompt.messages[1].content.includes(`Subiect: ${topic}`));
 });
 
 test("an unfilled turn blocks the next one", () => {
   const k = fresh();
   k.init("Topic", 1, 160);
   k.nextTurn();
-  assert.throws(() => k.nextTurn(), /no reply yet/);
+  assert.throws(() => k.nextTurn(), /nu are încă un răspuns/);
 });
 
 test("wrong speaker and empty replies are refused", () => {
   const k = fresh();
   k.init("Topic", 1, 160);
   k.nextTurn();
-  assert.throws(() => k.addMessage(0, "not your turn"), /speaker 3 is waiting/);
-  assert.throws(() => k.addMessage(3, "   "), /reply is empty/);
+  assert.throws(() => k.addMessage(0, "not your turn"), /vorbitorul 3 este așteptat/);
+  assert.throws(() => k.addMessage(3, "   "), /răspunsul este gol/);
   k.addMessage(3, "fine");
   assert.equal(k.nextTurn().speaker, 0);
 });
 
 test("bad input is refused with a readable message", () => {
   const k = fresh();
-  assert.throws(() => k.init("", 2, 160), /topic is empty/);
-  assert.throws(() => k.init("ok", 0, 160), /rounds must be between/);
-  assert.throws(() => k.init("ok", 2, 10), /token budget must be between/);
-  assert.throws(() => k.nextTurn(), /meeting has not started/);
+  assert.throws(() => k.init("", 2, 160), /subiectul este gol/);
+  assert.throws(() => k.init("ok", 0, 160), /runde trebuie să fie între/);
+  assert.throws(() => k.init("ok", 2, 10), /bugetul de tokeni trebuie să fie între/);
+  assert.throws(() => k.nextTurn(), /ședința nu a început/);
 });
 
 test("the budget in meta and prompt follows init", () => {
@@ -106,5 +106,5 @@ test("the budget in meta and prompt follows init", () => {
   assert.equal(turn.meta.max_tokens, 240);
   assert.equal(turn.prompt.max_tokens, 240);
   assert.deepEqual(turn.prompt.thinking, { type: "disabled" });
-  assert.match(turn.prompt.messages[1].content, /at most 240 tokens/);
+  assert.match(turn.prompt.messages[1].content, /cel mult 240 tokeni/);
 });

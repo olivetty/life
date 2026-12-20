@@ -1,185 +1,384 @@
-// The room: a living board, four colored minds, and their bubbles.
+// The roundtable: a small warm room, a round table, four simple people, and
+// their speech bubbles. The names and roles come from the wasm kernel's manifest.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
-import { AGENTS, GRID } from "./agents.js";
+import { PERSONAS, SEAT_RADIUS, seatPosition } from "./personas.js";
 
-const { cols: COLS, rows: ROWS, cell: CELL } = GRID;
-const COUNT = COLS * ROWS;
+const TABLE_RADIUS = 1.7;
+const TABLE_TOP = 0.85;
+const CENTER = new THREE.Vector3(0, 1.05, -0.2);
 
-function glowTexture() {
+function characterMaterial(color, roughness = 0.8) {
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.02 });
+}
+
+function limb(from, to, radius, material) {
+  const dir = new THREE.Vector3().subVectors(to, from);
+  const length = dir.length();
+  const body = Math.max(0.01, length - radius * 2);
+  const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, body, 4, 8), material);
+  mesh.position.copy(from).addScaledVector(dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  mesh.castShadow = true;
+  return mesh;
+}
+
+function softGlowTexture() {
   const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext("2d");
-  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, "rgba(255,255,255,1)");
-  g.addColorStop(0.25, "rgba(255,255,255,0.65)");
-  g.addColorStop(0.6, "rgba(255,255,255,0.16)");
-  g.addColorStop(1, "rgba(255,255,255,0)");
+  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, "rgba(255, 229, 190, 0.95)");
+  g.addColorStop(0.25, "rgba(255, 210, 160, 0.45)");
+  g.addColorStop(0.6, "rgba(255, 190, 130, 0.12)");
+  g.addColorStop(1, "rgba(255, 190, 130, 0)");
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillRect(0, 0, 256, 256);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function gridToWorld(gx, gy) {
-  return [
-    (gx - (COLS - 1) / 2) * CELL,
-    (gy - (ROWS - 1) / 2) * CELL,
-  ];
-}
-
-export function createLifeStage({ canvas, stageEl }) {
+export function createStage({ canvas, stageEl, manifest }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setClearColor(0x000000, 0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.1;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
 
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 80);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.07;
   controls.enablePan = false;
-  controls.minDistance = 8;
-  controls.maxDistance = 40;
-  controls.minPolarAngle = 0.25;
-  controls.maxPolarAngle = 1.38;
-  controls.rotateSpeed = 0.55;
-  controls.zoomSpeed = 0.8;
-  controls.target.set(0, 0.4, 0);
+  controls.minPolarAngle = 0.55;
+  controls.maxPolarAngle = 1.45;
+  controls.minDistance = 6.5;
+  controls.maxDistance = 18;
+  controls.rotateSpeed = 0.5;
+  controls.zoomSpeed = 0.7;
+  controls.target.copy(CENTER);
 
-  scene.add(new THREE.HemisphereLight(0x9fb4ff, 0x07080c, 0.9));
-  const sun = new THREE.DirectionalLight(0xfff0d8, 2.4);
-  sun.position.set(7, 15, 9);
-  scene.add(sun);
-  const fill = new THREE.DirectionalLight(0x5b7cff, 0.8);
-  fill.position.set(-9, 6, -8);
-  scene.add(fill);
+  // Light: a warm room, a soft key from above, and a cool rim to separate the heads.
+  scene.add(new THREE.HemisphereLight(0xffe2c4, 0x19120e, 0.95));
 
-  // The board under the cells.
-  const base = new THREE.Mesh(
-    new THREE.PlaneGeometry(COLS * CELL + 0.7, ROWS * CELL + 0.7),
-    new THREE.MeshStandardMaterial({ color: 0x05070c, roughness: 0.95, metalness: 0.05 }),
+  const key = new THREE.SpotLight(0xffd7ad, 150, 28, Math.PI / 5.2, 0.75, 1.5);
+  key.position.set(0.8, 8.2, 4.4);
+  key.target.position.set(0, 0.8, 0);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.near = 1;
+  key.shadow.camera.far = 22;
+  key.shadow.bias = -0.0006;
+  scene.add(key, key.target);
+
+  const rim = new THREE.DirectionalLight(0x7d95ff, 1.15);
+  rim.position.set(-5, 4.5, -5.5);
+  scene.add(rim);
+
+  const candle = new THREE.PointLight(0xffc27a, 7, 6, 2);
+  candle.position.set(0, 1.25, 0);
+  scene.add(candle);
+
+  // Floor, rug, and a quiet glow behind the group.
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(14, 96),
+    new THREE.MeshStandardMaterial({ color: 0x17110e, roughness: 0.96, metalness: 0 }),
   );
-  base.rotation.x = -Math.PI / 2;
-  base.position.y = -0.03;
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  const rug = new THREE.Mesh(
+    new THREE.CircleGeometry(3.8, 96),
+    new THREE.MeshStandardMaterial({ color: 0x3a2820, roughness: 0.98, metalness: 0 }),
+  );
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.y = 0.012;
+  rug.receiveShadow = true;
+  scene.add(rug);
+
+  const rugRing = new THREE.Mesh(
+    new THREE.RingGeometry(3.5, 3.68, 128),
+    new THREE.MeshBasicMaterial({
+      color: 0xd6b06a,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  rugRing.rotation.x = -Math.PI / 2;
+  rugRing.position.y = 0.02;
+  scene.add(rugRing);
+
+  const backGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: softGlowTexture(),
+      color: 0xffd9a4,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  backGlow.position.set(0, 2.9, -5.8);
+  backGlow.scale.set(10, 10, 1);
+  scene.add(backGlow);
+
+  const halo = new THREE.Mesh(
+    new THREE.TorusGeometry(3.2, 0.022, 8, 128),
+    new THREE.MeshBasicMaterial({
+      color: 0xd6b06a,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  halo.position.set(0, 2.9, -5.7);
+  scene.add(halo);
+
+  // The table.
+  const wood = new THREE.MeshStandardMaterial({ color: 0x4a2f22, roughness: 0.52, metalness: 0.16 });
+  const darkWood = new THREE.MeshStandardMaterial({ color: 0x2c1c14, roughness: 0.7, metalness: 0.08 });
+
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 0.78, 32), darkWood);
+  pedestal.position.y = 0.39;
+  pedestal.castShadow = true;
+  pedestal.receiveShadow = true;
+  scene.add(pedestal);
+
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.9, 0.07, 40), darkWood);
+  base.position.y = 0.035;
+  base.castShadow = true;
+  base.receiveShadow = true;
   scene.add(base);
 
-  // One instanced mesh for every cell. Live cells rise, dead cells lie flat.
-  const geometry = new THREE.BoxGeometry(1, 1, 1);
-  const material = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.52,
-    metalness: 0.16,
-  });
-  const board = new THREE.InstancedMesh(geometry, material, COUNT);
-  board.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  board.frustumCulled = false;
-  scene.add(board);
+  const tabletop = new THREE.Mesh(new THREE.CylinderGeometry(TABLE_RADIUS, TABLE_RADIUS, 0.1, 96), wood);
+  tabletop.position.y = TABLE_TOP - 0.05;
+  tabletop.castShadow = true;
+  tabletop.receiveShadow = true;
+  scene.add(tabletop);
 
-  const dummy = new THREE.Object3D();
-  const liveColors = AGENTS.map((a) => new THREE.Color(a.color));
-  const deadColor = new THREE.Color("#0b0e15");
-  let previousCells = null;
-  let boardReady = false;
+  const inlay = new THREE.Mesh(
+    new THREE.RingGeometry(TABLE_RADIUS - 0.22, TABLE_RADIUS - 0.16, 128),
+    new THREE.MeshBasicMaterial({
+      color: 0xe0b86b,
+      transparent: true,
+      opacity: 0.4,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  inlay.rotation.x = -Math.PI / 2;
+  inlay.position.y = TABLE_TOP + 0.004;
+  scene.add(inlay);
 
-  function styleCell(index, state) {
-    const x = index % COLS;
-    const y = Math.floor(index / COLS);
-    const wx = (x - (COLS - 1) / 2) * CELL;
-    const wz = (y - (ROWS - 1) / 2) * CELL;
-    const live = state !== 0;
-    const height = live ? 0.52 : 0.035;
-    dummy.position.set(wx, height / 2, wz);
-    dummy.scale.set(CELL * 0.88, height, CELL * 0.88);
-    dummy.updateMatrix();
-    board.setMatrixAt(index, dummy.matrix);
-    board.setColorAt(index, live ? liveColors[state - 1] : deadColor);
+  const centerPlate = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.6, 0.62, 0.025, 48),
+    new THREE.MeshStandardMaterial({ color: 0xcdbb9f, roughness: 0.82, metalness: 0.05 }),
+  );
+  centerPlate.position.y = TABLE_TOP + 0.017;
+  centerPlate.receiveShadow = true;
+  scene.add(centerPlate);
+
+  const orb = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.17, 1),
+    new THREE.MeshStandardMaterial({
+      color: 0xffd9a3,
+      emissive: 0xffb45f,
+      emissiveIntensity: 1.7,
+      roughness: 0.35,
+      metalness: 0.25,
+    }),
+  );
+  orb.position.y = TABLE_TOP + 0.23;
+  scene.add(orb);
+
+  // A cup at each place setting.
+  const cupMat = new THREE.MeshStandardMaterial({ color: 0xe4d8c4, roughness: 0.72, metalness: 0.05 });
+  const cupGeo = new THREE.CylinderGeometry(0.07, 0.058, 0.1, 20);
+  for (const persona of PERSONAS) {
+    const seat = seatPosition(persona.angle);
+    const cup = new THREE.Mesh(cupGeo, cupMat);
+    const r = 1.32;
+    const a = (persona.angle * Math.PI) / 180;
+    cup.position.set(Math.sin(a) * r, TABLE_TOP + 0.07, Math.cos(a) * r);
+    cup.castShadow = true;
+    scene.add(cup);
   }
 
-  function updateGrid(source, force = false) {
-    const cells = source instanceof Uint8Array ? source : new Uint8Array(source);
-    if (cells.length !== COUNT) return;
-    if (!boardReady || force || previousCells === null) {
-      for (let i = 0; i < COUNT; i++) styleCell(i, cells[i]);
-      boardReady = true;
-    } else {
-      for (let i = 0; i < COUNT; i++) {
-        if (cells[i] !== previousCells[i]) styleCell(i, cells[i]);
-      }
-    }
-    previousCells = cells;
-    board.instanceMatrix.needsUpdate = true;
-    if (board.instanceColor) board.instanceColor.needsUpdate = true;
-  }
+  // People.
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a1c17, roughness: 0.6 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x201713, roughness: 0.8 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xfff7e9, roughness: 0.6 });
+  const people = [];
 
-  const glow = glowTexture();
-  const agents = AGENTS.map((meta, index) => {
-    const color = new THREE.Color(meta.color);
+  PERSONAS.forEach((persona, index) => {
+    const info = manifest?.[index] ?? { name: ["Vera", "Milo", "Sana", "Orin"][index], role: "" };
     const group = new THREE.Group();
-    group.position.set(0, 0, 0);
+    const seat = seatPosition(persona.angle);
+    group.position.set(seat.x, 0, seat.z);
+    // The local +Z axis points at the middle of the table.
+    group.rotation.y = Math.atan2(-seat.x, -seat.z);
     scene.add(group);
 
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.4, 0.018, 8, 56),
-      new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.4,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
+    const skin = characterMaterial(persona.skin, 0.78);
+    const clothes = characterMaterial(persona.clothing, 0.86);
+    const trousers = characterMaterial(persona.trousers, 0.9);
+    const hair = characterMaterial(persona.hair, 0.8);
+
+    // Stool and a simple backrest.
+    const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.39, 0.06, 28), darkWood);
+    stool.position.y = 0.51;
+    stool.castShadow = true;
+    group.add(stool);
+    const stoolPost = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.49, 16), darkWood);
+    stoolPost.position.y = 0.245;
+    stoolPost.castShadow = true;
+    group.add(stoolPost);
+    const backPost = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.07, 0.07), darkWood);
+    backPost.position.set(0, 1.0, -0.34);
+    backPost.castShadow = true;
+    group.add(backPost);
+    for (const side of [-0.25, 0.25]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.52, 0.055), darkWood);
+      arm.position.set(side, 0.73, -0.34);
+      arm.castShadow = true;
+      group.add(arm);
+    }
+
+    // Lower body, mostly hidden by the table.
+    const hips = new THREE.Mesh(new THREE.SphereGeometry(0.23, 24, 16), trousers);
+    hips.scale.set(1.35, 0.72, 1.0);
+    hips.position.set(0, 0.61, 0.04);
+    hips.castShadow = true;
+    group.add(hips);
+
+    for (const side of [-1, 1]) {
+      group.add(
+        limb(
+          new THREE.Vector3(side * 0.12, 0.61, 0.08),
+          new THREE.Vector3(side * 0.15, 0.57, 0.47),
+          0.09,
+          trousers,
+        ),
+      );
+      group.add(
+        limb(
+          new THREE.Vector3(side * 0.15, 0.57, 0.47),
+          new THREE.Vector3(side * 0.15, 0.06, 0.47),
+          0.068,
+          trousers,
+        ),
+      );
+      const shoe = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), shoeMat);
+      shoe.scale.set(1.0, 0.55, 1.6);
+      shoe.position.set(side * 0.15, 0.055, 0.53);
+      shoe.castShadow = true;
+      group.add(shoe);
+    }
+
+    // Torso.
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.27, 6, 18), clothes);
+    torso.position.y = 0.91;
+    torso.castShadow = true;
+    torso.receiveShadow = true;
+    group.add(torso);
+
+    // Arms rest on the table.
+    for (const side of [-1, 1]) {
+      group.add(
+        limb(
+          new THREE.Vector3(side * 0.19, 1.12, 0.02),
+          new THREE.Vector3(side * 0.32, 0.91, 0.5),
+          0.052,
+          clothes,
+        ),
+      );
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), skin);
+      hand.position.set(side * 0.32, 0.9, 0.52);
+      hand.castShadow = true;
+      group.add(hand);
+    }
+
+    // Neck and head.
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.14, 16), skin);
+    neck.position.y = 1.27;
+    neck.castShadow = true;
+    group.add(neck);
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.39, 0);
+    group.add(headGroup);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.185, 32, 24), skin);
+    head.castShadow = true;
+    head.receiveShadow = true;
+    headGroup.add(head);
+
+    // Hair cap above the eyes, plus a little back volume for the longer styles.
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.2, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.4),
+      hair,
     );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.045;
-    group.add(ring);
+    cap.position.y = 0.008;
+    cap.castShadow = true;
+    headGroup.add(cap);
+    if (persona.style === "long") {
+      const back = new THREE.Mesh(new THREE.SphereGeometry(0.18, 24, 18), hair);
+      back.scale.set(1.05, 1.15, 0.72);
+      back.position.set(0, -0.1, -0.08);
+      back.castShadow = true;
+      headGroup.add(back);
+    } else if (persona.style === "bob") {
+      const back = new THREE.Mesh(new THREE.SphereGeometry(0.17, 24, 18), hair);
+      back.scale.set(1.12, 0.9, 0.72);
+      back.position.set(0, -0.04, -0.07);
+      back.castShadow = true;
+      headGroup.add(back);
+    }
 
-    const float = new THREE.Group();
-    float.position.y = 1.15;
-    group.add(float);
+    // Face: two eyes, brows, a nose, and a small smile.
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.023, 16, 12), dark);
+      eye.position.set(side * 0.065, 0.032, 0.17);
+      headGroup.add(eye);
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.012, 0.02), hair);
+      brow.position.set(side * 0.065, 0.083, 0.16);
+      brow.rotation.z = side * -0.12;
+      headGroup.add(brow);
+    }
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 12), skin);
+    nose.position.set(0, -0.005, 0.185);
+    nose.scale.set(0.85, 1.0, 1.0);
+    headGroup.add(nose);
+    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.007, 6, 16, Math.PI), dark);
+    smile.rotation.z = Math.PI;
+    smile.position.set(0, -0.07, 0.172);
+    headGroup.add(smile);
 
-    const shapes = [
-      new THREE.OctahedronGeometry(0.34, 0),
-      new THREE.IcosahedronGeometry(0.34, 0),
-      new THREE.DodecahedronGeometry(0.32, 0),
-      new THREE.TetrahedronGeometry(0.4, 0),
-    ];
-    const coreMaterial = new THREE.MeshStandardMaterial({
-      color,
-      emissive: color,
-      emissiveIntensity: 0.65,
-      roughness: 0.25,
-      metalness: 0.35,
-    });
-    const core = new THREE.Mesh(shapes[index % shapes.length], coreMaterial);
-    float.add(core);
+    // A subtle collar in the clothing color.
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.022, 8, 24), clothes);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 1.18;
+    collar.castShadow = true;
+    group.add(collar);
 
-    const halo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: glow,
-        color,
-        transparent: true,
-        opacity: 0.4,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    halo.scale.setScalar(2.1);
-    float.add(halo);
-
-    const light = new THREE.PointLight(color, 30, 9, 2);
-    light.position.y = 0.15;
-    float.add(light);
-
+    // Label and bubble, pinned above the head.
     const el = document.createElement("div");
-    el.className = "agent-label";
-    el.style.setProperty("--agent", meta.color);
+    el.className = "person-label";
+    el.style.setProperty("--agent", persona.color);
     const bubble = document.createElement("div");
     bubble.className = "bubble";
     bubble.hidden = true;
@@ -187,85 +386,38 @@ export function createLifeStage({ canvas, stageEl }) {
     plate.className = "plate";
     const name = document.createElement("span");
     name.className = "name";
-    name.textContent = meta.name;
+    name.textContent = info.name;
     const role = document.createElement("span");
     role.className = "role";
-    role.textContent = meta.role;
+    role.textContent = info.role;
     plate.append(name, role);
     el.append(bubble, plate);
 
     const label = new CSS2DObject(el);
-    label.position.set(0, 2.15, 0);
+    label.position.set(0, 1.98, 0);
     label.center.set(0.5, 1);
     group.add(label);
 
-    const homeX = (meta.home.x * (COLS - 1) - (COLS - 1) / 2) * CELL;
-    const homeZ = (meta.home.y * (ROWS - 1) - (ROWS - 1) / 2) * CELL;
-    group.position.set(homeX, 0, homeZ);
+    const accent = new THREE.PointLight(persona.color, 3.5, 3.6, 2);
+    accent.position.set(0, 1.25, 0.25);
+    group.add(accent);
 
-    return {
-      id: meta.id,
-      name: meta.name,
+    people.push({
+      id: index,
+      persona,
+      name: info.name,
+      role: info.role,
       group,
-      float,
-      core,
-      coreMaterial,
-      halo,
-      light,
-      ring,
-      el,
-      bubble,
-      phase: index * 1.7,
+      headGroup,
+      torso,
+      clothes,
+      accent,
+      labelEl: el,
+      bubbleEl: bubble,
       energy: 0,
-      target: new THREE.Vector3(homeX, 0, homeZ),
-    };
+      phase: index * 1.6,
+    });
   });
-
-  const agentById = new Map(agents.map((a) => [a.id, a]));
-  let speakingId = -1;
-  let bubbleTimer = 0;
-
-  function hideBubble(agent) {
-    agent.bubble.hidden = true;
-    agent.el.classList.remove("speaking");
-  }
-
-  function say(id, text) {
-    clearTimeout(bubbleTimer);
-    if (speakingId >= 0) {
-      const old = agentById.get(speakingId);
-      if (old) hideBubble(old);
-    }
-    const agent = agentById.get(id);
-    if (!agent) return;
-    agent.bubble.textContent = text;
-    agent.bubble.hidden = false;
-    agent.el.classList.add("speaking");
-    speakingId = id;
-    bubbleTimer = window.setTimeout(() => {
-      hideBubble(agent);
-      if (speakingId === id) speakingId = -1;
-    }, 4800);
-  }
-
-  function clearSpeech() {
-    clearTimeout(bubbleTimer);
-    for (const agent of agents) hideBubble(agent);
-    speakingId = -1;
-  }
-
-  function updateAgents(list, snap = false) {
-    for (const state of list) {
-      const agent = agentById.get(state.id);
-      if (!agent) continue;
-      const [x, z] = gridToWorld(state.x, state.y);
-      agent.target.set(x, 0, z);
-      if (snap) {
-        agent.group.position.x = x;
-        agent.group.position.z = z;
-      }
-    }
-  }
 
   const labels = new CSS2DRenderer();
   labels.domElement.style.position = "absolute";
@@ -273,6 +425,26 @@ export function createLifeStage({ canvas, stageEl }) {
   labels.domElement.style.pointerEvents = "none";
   labels.domElement.style.zIndex = "2";
   stageEl.appendChild(labels.domElement);
+
+  let activeId = -1;
+
+  function showBubble(id, text) {
+    activeId = id;
+    for (const person of people) {
+      const active = person.id === id;
+      person.bubbleEl.hidden = !active;
+      person.labelEl.classList.toggle("speaking", active);
+      if (active) person.bubbleEl.textContent = text;
+    }
+  }
+
+  function clearBubbles() {
+    activeId = -1;
+    for (const person of people) {
+      person.bubbleEl.hidden = true;
+      person.labelEl.classList.remove("speaking");
+    }
+  }
 
   let framed = false;
 
@@ -283,18 +455,18 @@ export function createLifeStage({ canvas, stageEl }) {
     renderer.setSize(width, height, false);
     labels.setSize(width, height);
     camera.aspect = width / height;
-    const narrow = camera.aspect < 0.8;
-    camera.fov = narrow ? 55 : 42;
+    const narrow = camera.aspect < 0.85;
+    camera.fov = narrow ? 50 : 38;
     camera.updateProjectionMatrix();
 
-    const halfWidth = 5.7;
+    const halfWidth = 4.2;
     const needed = Math.max(
-      13.6,
+      9.6,
       halfWidth / (Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect),
     );
     const offset = camera.position.clone().sub(controls.target);
     if (!framed) {
-      offset.setFromSpherical(new THREE.Spherical(needed, THREE.MathUtils.degToRad(53), 0));
+      offset.setFromSpherical(new THREE.Spherical(needed, THREE.MathUtils.degToRad(72), 0));
       camera.position.copy(controls.target).add(offset);
       framed = true;
     } else if (offset.length() < needed) {
@@ -314,23 +486,20 @@ export function createLifeStage({ canvas, stageEl }) {
     const dt = Math.min(clock.getDelta(), 0.05);
     const time = clock.elapsedTime;
 
-    for (const agent of agents) {
-      const k = 1 - Math.exp(-dt * 4.5);
-      agent.group.position.x += (agent.target.x - agent.group.position.x) * k;
-      agent.group.position.z += (agent.target.z - agent.group.position.z) * k;
-      const speaking = speakingId === agent.id;
-      const targetEnergy = speaking ? 1 : 0;
-      agent.energy += (targetEnergy - agent.energy) * Math.min(1, dt * 6);
-      agent.float.position.y = 1.15 + Math.sin(time * 1.1 + agent.phase) * 0.06;
-      agent.core.rotation.y += dt * (0.35 + agent.energy * 0.9);
-      agent.core.rotation.x = Math.sin(time * 0.6 + agent.phase) * 0.25;
-      agent.core.scale.setScalar(1 + agent.energy * 0.16);
-      agent.coreMaterial.emissiveIntensity = 0.65 + agent.energy * 0.9;
-      agent.halo.material.opacity = 0.38 + agent.energy * 0.34;
-      agent.halo.scale.setScalar(2.0 + agent.energy * 0.4);
-      agent.light.intensity = 26 + agent.energy * 30;
-      agent.ring.material.opacity = 0.35 + agent.energy * 0.35;
+    for (const person of people) {
+      const target = person.id === activeId ? 1 : 0;
+      person.energy += (target - person.energy) * Math.min(1, dt * 6);
+      const e = person.energy;
+      person.headGroup.rotation.x = -0.07 * e + Math.sin(time * 0.9 + person.phase) * 0.008;
+      person.headGroup.rotation.y = Math.sin(time * 0.45 + person.phase) * 0.025;
+      person.headGroup.position.y = 1.39 + Math.sin(time * 1.2 + person.phase) * 0.004;
+      person.torso.scale.y = 1 + Math.sin(time * 1.1 + person.phase) * 0.004;
+      person.accent.intensity = 3.5 + 17 * e;
     }
+
+    orb.rotation.y += dt * 0.35;
+    orb.position.y = TABLE_TOP + 0.23 + Math.sin(time * 1.4) * 0.02;
+    candle.intensity = 6.5 + Math.sin(time * 2.1) * 0.7;
 
     controls.update();
     labels.render(scene, camera);
@@ -338,9 +507,7 @@ export function createLifeStage({ canvas, stageEl }) {
   });
 
   return {
-    updateGrid,
-    updateAgents,
-    say,
-    clearSpeech,
+    showBubble,
+    clearBubbles,
   };
 }

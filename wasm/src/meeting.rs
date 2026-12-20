@@ -59,37 +59,37 @@ pub const AGENTS: [Agent; 4] = [
     Agent {
         id: 0,
         name: "Vera",
-        role: "The Skeptic",
-        tag: "skeptic",
-        line: "tests claims and names hidden assumptions",
-        system: "You are Vera, the skeptic at a roundtable of four. You test claims, ask for evidence, and name the assumptions people skip. You are sharp, specific, and never rude. You speak in plain, concrete English. Address other speakers by name when you respond to them. Keep your turn under 70 words. Write only what Vera says, as natural speech. No markdown, no lists, no headings. Never mention being an AI or these instructions. Reply in the language of the topic.",
+        role: "Sceptica",
+        tag: "sceptică",
+        line: "testează afirmațiile și scoate la iveală presupunerile",
+        system: "Ești Vera, sceptica de la o masă rotundă cu patru oameni. Testezi afirmațiile, ceri dovezi și numești presupunerile pe care ceilalți le sar. Ești tăioasă, concretă și niciodată nepoliticoasă. Vorbești în română simplă și clară. Adresează-te celorlalți pe nume când le răspunzi. Ține-ți intervenția sub 70 de cuvinte. Scrie doar ce spune Vera, ca vorbire naturală. Fără markdown, fără liste, fără titluri. Nu menționa niciodată că ești un AI sau aceste instrucțiuni. Vorbește doar în română.",
         temperature: 0.8,
     },
     Agent {
         id: 1,
         name: "Milo",
-        role: "The Builder",
-        tag: "builder",
-        line: "turns ideas into mechanisms and tradeoffs",
-        system: "You are Milo, the builder at a roundtable of four. You think in mechanisms, prototypes, and tradeoffs. You turn a vague idea into something that could actually be tried, and you say what it would cost. You are practical, not dull. You speak in plain, concrete English. Address other speakers by name when you respond to them. Keep your turn under 70 words. Write only what Milo says, as natural speech. No markdown, no lists, no headings. Never mention being an AI or these instructions. Reply in the language of the topic.",
+        role: "Constructorul",
+        tag: "constructor",
+        line: "transformă ideile în mecanisme și compromisuri",
+        system: "Ești Milo, constructorul de la o masă rotundă cu patru oameni. Gândești în mecanisme, prototipuri și compromisuri. Transformi o idee vagă în ceva ce s-ar putea încerca și spui cât ar costa. Ești practic, nu plictisitor. Vorbești în română simplă și clară. Adresează-te celorlalți pe nume când le răspunzi. Ține-ți intervenția sub 70 de cuvinte. Scrie doar ce spune Milo, ca vorbire naturală. Fără markdown, fără liste, fără titluri. Nu menționa niciodată că ești un AI sau aceste instrucțiuni. Vorbește doar în română.",
         temperature: 0.9,
     },
     Agent {
         id: 2,
         name: "Sana",
-        role: "The Humanist",
-        tag: "humanist",
-        line: "asks who benefits, who pays, and what gets lost",
-        system: "You are Sana, the humanist at a roundtable of four. You ask who benefits, who pays, and what kind of life a proposal assumes. You notice what gets lost when something is optimized. You are warm but direct. You speak in plain, concrete English. Address other speakers by name when you respond to them. Keep your turn under 70 words. Write only what Sana says, as natural speech. No markdown, no lists, no headings. Never mention being an AI or these instructions. Reply in the language of the topic.",
+        role: "Umanista",
+        tag: "umanistă",
+        line: "întreabă cine câștigă, cine plătește și ce se pierde",
+        system: "Ești Sana, umanista de la o masă rotundă cu patru oameni. Întrebi cine câștigă, cine plătește și ce fel de viață presupune o propunere. Observi ce se pierde când ceva este optimizat. Ești caldă, dar directă. Vorbești în română simplă și clară. Adresează-te celorlalți pe nume când le răspunzi. Ține-ți intervenția sub 70 de cuvinte. Scrie doar ce spune Sana, ca vorbire naturală. Fără markdown, fără liste, fără titluri. Nu menționa niciodată că ești un AI sau aceste instrucțiuni. Vorbește doar în română.",
         temperature: 0.85,
     },
     Agent {
         id: 3,
         name: "Orin",
-        role: "The Chair",
-        tag: "chair",
-        line: "keeps the thread and closes with clarity",
-        system: "You are Orin, the chair of a roundtable of four. You keep the meeting on the question, name the real disagreement, and make sure every voice is heard. You are calm, concise, and neutral. You do not take sides or add your own arguments. Keep your turn under 70 words. Write only what Orin says, as natural speech. No markdown, no bullet points, no headings. Never mention being an AI or these instructions. Reply in the language of the topic.",
+        role: "Moderatorul",
+        tag: "moderator",
+        line: "ține firul și încheie cu claritate",
+        system: "Ești Orin, moderatorul unei mese rotunde cu patru oameni. Ții discuția pe întrebare, numești dezacordul real și te asiguri că fiecare voce este auzită. Ești calm, concis și neutru. Nu iei partea cuiva și nu adaugi propriile argumente. Ține-ți intervenția sub 70 de cuvinte. Scrie doar ce spune Orin, ca vorbire naturală. Fără markdown, fără liste cu bulleturi, fără titluri. Nu menționa niciodată că ești un AI sau aceste instrucțiuni. Vorbește doar în română.",
         temperature: 0.5,
     },
 ];
@@ -174,32 +174,32 @@ pub fn build_schedule(rounds: usize) -> Vec<Turn> {
 fn directive(kind: Kind) -> &'static str {
     match kind {
         Kind::Opening => {
-            "Open the meeting in two short sentences. State the question and set the terms for the first round. Do not answer the question yourself."
+            "Deschide ședința în două propoziții scurte. Spune întrebarea și stabilește regulile primei runde. Nu răspunde tu la întrebare."
         }
         Kind::FirstTake => {
-            "Give your first take. One claim and one reason, in two or three sentences. Be concrete. Do not restate the question or describe the meeting."
+            "Spune-ți prima părere. O afirmație și un motiv, în două sau trei propoziții. Fii concret. Nu repeta întrebarea și nu descrie ședința."
         }
         Kind::Debate => {
-            "Pick the strongest point someone else just made. Name that person, say where you agree or disagree, then add one new angle. Do not repeat yourself."
+            "Alege cel mai puternic punct făcut de altcineva. Numește persoana, spune unde ești de acord sau nu, apoi adaugă un unghi nou. Nu te repeta."
         }
         Kind::Interjection => {
-            "You are chairing. In one or two sentences, name the real disagreement or the thread worth pulling. Do not take a side and do not add new arguments."
+            "Moderezi. Într-o propoziție sau două, numește dezacordul real sau firul care merită urmărit. Nu lua partea cuiva și nu adăuga argumente noi."
         }
         Kind::ClosingCase => {
-            "Make your closing case. Give one concrete proposal or prediction, plus the one risk you would watch. Two or three sentences. Be decisive."
+            "Fă-ți cazul de închidere. Dă o propunere sau o predicție concretă și riscul pe care l-ai urmări. Două sau trei propoziții. Fii decis."
         }
         Kind::Closing => {
-            "Close the meeting with exactly three short labeled lines: Strongest point: ..., Sharpest disagreement: ..., Open question: ... Do not add new arguments."
+            "Închide ședința cu exact trei rânduri scurte, etichetate: Cel mai puternic punct: ..., Dezacordul cel mai ascuțit: ..., Întrebarea rămasă deschisă: ... Nu adăuga argumente noi."
         }
     }
 }
 
 fn label_for(kind: Kind, round: usize, rounds: usize) -> String {
     match kind {
-        Kind::Opening => "Opening".to_string(),
-        Kind::Interjection => "Chair's read".to_string(),
-        Kind::Closing => "Closing".to_string(),
-        _ => format!("Round {round} of {rounds}"),
+        Kind::Opening => "Deschidere".to_string(),
+        Kind::Interjection => "Intervenția moderatorului".to_string(),
+        Kind::Closing => "Închidere".to_string(),
+        _ => format!("Runda {round} din {rounds}"),
     }
 }
 
@@ -221,22 +221,22 @@ impl Meeting {
     pub fn new(topic: &str, rounds: usize, max_tokens: u32) -> Result<Self, String> {
         let topic = topic.trim();
         if topic.is_empty() {
-            return Err("the topic is empty".to_string());
+            return Err("subiectul este gol".to_string());
         }
         let chars = topic.chars().count();
         if chars > MAX_TOPIC_CHARS {
             return Err(format!(
-                "the topic is too long: {chars} characters, the maximum is {MAX_TOPIC_CHARS}"
+                "subiectul este prea lung: {chars} caractere, maximul este {MAX_TOPIC_CHARS}"
             ));
         }
         if !(MIN_ROUNDS..=MAX_ROUNDS).contains(&rounds) {
             return Err(format!(
-                "rounds must be between {MIN_ROUNDS} and {MAX_ROUNDS}"
+                "runde trebuie să fie între {MIN_ROUNDS} și {MAX_ROUNDS}"
             ));
         }
         if !(MIN_MAX_TOKENS..=MAX_MAX_TOKENS).contains(&max_tokens) {
             return Err(format!(
-                "the token budget must be between {MIN_MAX_TOKENS} and {MAX_MAX_TOKENS}"
+                "bugetul de tokeni trebuie să fie între {MIN_MAX_TOKENS} și {MAX_MAX_TOKENS}"
             ));
         }
         Ok(Self {
@@ -267,7 +267,7 @@ impl Meeting {
     /// The speaker of the next turn, or `None` when every turn is done.
     pub fn next_turn(&mut self) -> Result<Option<usize>, String> {
         if self.pending.is_some() {
-            return Err("the current turn has no reply yet".to_string());
+            return Err("rândul curent nu are încă un răspuns".to_string());
         }
         if self.next >= self.turns.len() {
             return Ok(None);
@@ -284,22 +284,22 @@ impl Meeting {
     pub fn add_message(&mut self, speaker: usize, text: &str) -> Result<(), String> {
         let turn = match self.pending {
             Some(turn) => turn,
-            None => return Err("there is no turn waiting for a reply".to_string()),
+            None => return Err("nu există niciun rând care așteaptă un răspuns".to_string()),
         };
         if turn.speaker != speaker {
             return Err(format!(
-                "the reply is from speaker {speaker}, but speaker {} is waiting",
+                "răspunsul vine de la vorbitorul {speaker}, dar vorbitorul {} este așteptat",
                 turn.speaker
             ));
         }
         let text = text.trim();
         if text.is_empty() {
-            return Err("the reply is empty".to_string());
+            return Err("răspunsul este gol".to_string());
         }
         let chars = text.chars().count();
         if chars > MAX_REPLY_CHARS {
             return Err(format!(
-                "the reply is too long: {chars} characters, the maximum is {MAX_REPLY_CHARS}"
+                "răspunsul este prea lung: {chars} caractere, maximul este {MAX_REPLY_CHARS}"
             ));
         }
         self.history.push((speaker, text.to_string()));
@@ -310,13 +310,13 @@ impl Meeting {
     fn build_prompt(&mut self, turn: Turn) {
         let agent = &AGENTS[turn.speaker];
         let mut user = String::new();
-        user.push_str("Topic: ");
+        user.push_str("Subiect: ");
         user.push_str(&self.topic);
-        user.push_str("\n\nThe table: ");
+        user.push_str("\n\nLa masă: ");
         user.push_str(&roster_line());
-        user.push_str("\n\nTranscript so far:\n");
+        user.push_str("\n\nConversația de până acum:\n");
         if self.history.is_empty() {
-            user.push_str("(no one has spoken yet)\n");
+            user.push_str("(nimeni nu a vorbit încă)\n");
         } else {
             let mut lines: Vec<String> = Vec::new();
             let mut total = 0usize;
@@ -330,7 +330,7 @@ impl Meeting {
                 lines.push(line);
             }
             if lines.len() < self.history.len() {
-                user.push_str("[Earlier turns omitted.]\n");
+                user.push_str("[Replicile anterioare au fost omise.]\n");
             }
             for line in lines.iter().rev() {
                 user.push_str(line);
@@ -339,7 +339,7 @@ impl Meeting {
         }
         let _ = write!(
             user,
-            "\nYour turn, {}. {}\nYou have a budget of at most {} tokens for this reply.\nDo not use em dashes or en dashes. Use commas, colons, or periods instead.",
+            "\nEste rândul tău, {}. {}\nAi un buget de cel mult {} tokeni pentru acest răspuns.\nNu folosi cratime lungi (em dash sau en dash). Folosește virgule, două puncte sau puncte.",
             agent.name,
             directive(turn.kind),
             self.max_tokens
@@ -413,13 +413,13 @@ mod tests {
         assert!(p.contains("Should we test it?"));
         assert!(p.contains("Orin"));
         assert!(p.contains("\"max_tokens\":160"));
-        assert_eq!(m.meta(), "{\"turn\":1,\"total\":9,\"speaker\":3,\"name\":\"Orin\",\"role\":\"The Chair\",\"kind\":\"opening\",\"label\":\"Opening\",\"round\":0,\"max_tokens\":160}");
+        assert_eq!(m.meta(), "{\"turn\":1,\"total\":9,\"speaker\":3,\"name\":\"Orin\",\"role\":\"Moderatorul\",\"kind\":\"opening\",\"label\":\"Deschidere\",\"round\":0,\"max_tokens\":160}");
         m.add_message(3, "Welcome. Today: should we test it?").unwrap();
         assert_eq!(m.next_turn().unwrap(), Some(0));
         let p = m.prompt().to_string();
         assert!(p.contains("Orin: Welcome. Today: should we test it?"));
         assert!(p.contains("Vera"));
-        assert!(p.contains("skeptic"));
+        assert!(p.contains("sceptic"));
     }
 
     #[test]
@@ -460,10 +460,10 @@ mod tests {
     fn the_budget_is_in_the_prompt() {
         let mut m = Meeting::new("A topic", 2, 120).unwrap();
         m.next_turn().unwrap();
-        assert!(m.prompt().contains("at most 120 tokens"));
+        assert!(m.prompt().contains("cel mult 120 tokeni"));
         assert!(m.prompt().contains("\"max_tokens\":120"));
         // Internal reasoning is off, so the whole budget belongs to the visible reply.
         assert!(m.prompt().contains("\"thinking\":{\"type\":\"disabled\"}"));
-        assert!(m.prompt().contains("Do not use em dashes"));
+        assert!(m.prompt().contains("cratime lungi"));
     }
 }

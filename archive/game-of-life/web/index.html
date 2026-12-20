@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>life: four minds on a living grid</title>
+    <meta
+      name="description"
+      content="Conway's Game of Life with four colored minds that plant, defend, and talk. Rendered in Three.js, simulated off the main thread."
+    />
+    <meta name="theme-color" content="#06070b" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="./favicon.svg" />
+  </head>
+  <body>
+    <main class="stage" id="stage">
+      <canvas id="scene" aria-hidden="true"></canvas>
+
+      <div class="hud hud-top">
+        <div class="brand">
+          <div class="brand-name">life</div>
+          <div class="brand-sub">four minds on a living grid</div>
+          <div class="brand-meta">
+            <span id="generation">GEN 0000</span>
+            <span class="sep">/</span>
+            <span id="grid-size">64 x 64</span>
+            <span class="sep">/</span>
+            <span class="optional" id="engine">rule-based / js</span>
+          </div>
+        </div>
+
+        <div class="controls" role="group" aria-label="Simulation controls">
+          <button class="btn primary" id="toggle" type="button">Pause</button>
+          <button class="btn" id="reset" type="button">Reset</button>
+          <button class="btn" id="ai" type="button" disabled title="Checking for an AI provider...">AI: ...</button>
+          <button class="btn" id="key" type="button" hidden title="Set a DeepSeek key for this tab">Key</button>
+          <label class="speed">
+            <span>Speed</span>
+            <input id="speed" type="range" min="2" max="16" step="1" value="8" aria-label="Generations per second" />
+            <output id="speed-out" for="speed">8/s</output>
+          </label>
+        </div>
+      </div>
+
+      <div class="hud hud-bottom">
+        <div class="legend" id="legend" aria-label="The four minds"></div>
+        <div class="hint">drag to orbit / scroll to zoom</div>
+      </div>
+
+      <p class="sr-only" id="live" aria-live="polite"></p>
+      <div class="error" id="error" hidden></div>
+    </main>
+
+    <dialog class="key-dialog" id="key-dialog">
+      <form id="key-form">
+        <p class="eyebrow">Live AI</p>
+        <h2>Bring your own DeepSeek key</h2>
+        <p class="dialog-copy">
+          Let DeepSeek Flash choose each move. The key stays in this tab and is sent only to
+          api.deepseek.com. Every decision is capped at 120 tokens. There is no account and no
+          server on this page.
+        </p>
+        <label class="field">
+          <span>DeepSeek API key</span>
+          <input id="key-input" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." />
+        </label>
+        <p class="dialog-error" id="key-error" hidden></p>
+        <div class="dialog-actions">
+          <a class="dialog-link" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">Get a key</a>
+          <span class="spacer"></span>
+          <button class="btn" type="button" id="key-cancel">Cancel</button>
+          <button class="btn primary" type="submit" id="key-save">Use key</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

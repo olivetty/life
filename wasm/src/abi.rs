@@ -40,14 +40,14 @@ fn read_string(ptr: *const u8, len: usize) -> Result<String, String> {
         return Ok(String::new());
     }
     if ptr.is_null() {
-        return Err("a null pointer was passed with a non-zero length".to_string());
+        return Err("a fost trimis un pointer nul cu o lungime diferită de zero".to_string());
     }
     // SAFETY: the host promises `ptr` points at `len` readable bytes for the
     // duration of this call, the same contract as any C ABI.
     let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
     std::str::from_utf8(bytes)
         .map(|s| s.to_string())
-        .map_err(|_| "the input is not valid UTF-8".to_string())
+        .map_err(|_| "intrarea nu este UTF-8 valid".to_string())
 }
 
 /// Allocate `len` bytes of guest memory for the host to write into.
@@ -112,7 +112,7 @@ pub extern "C" fn next_turn() -> i32 {
         let result = if let Some(meeting) = state.meeting.as_mut() {
             meeting.next_turn()
         } else {
-            state.error = "the meeting has not started".to_string();
+            state.error = "ședința nu a început".to_string();
             return -2;
         };
         match result {
@@ -144,7 +144,7 @@ pub extern "C" fn next_turn() -> i32 {
 #[no_mangle]
 pub extern "C" fn add_message(speaker: i32, text_ptr: *const u8, text_len: usize) -> i32 {
     if !(0..4).contains(&speaker) {
-        set_error("the speaker id must be 0, 1, 2 or 3");
+        set_error("id-ul vorbitorului trebuie să fie 0, 1, 2 sau 3");
         return -1;
     }
     let text = match read_string(text_ptr, text_len) {
@@ -159,7 +159,7 @@ pub extern "C" fn add_message(speaker: i32, text_ptr: *const u8, text_len: usize
         let result = if let Some(meeting) = state.meeting.as_mut() {
             meeting.add_message(speaker as usize, &text)
         } else {
-            Err("the meeting has not started".to_string())
+            Err("ședința nu a început".to_string())
         };
         match result {
             Ok(()) => {

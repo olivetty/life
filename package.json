@@ -3,17 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Four minds play a colored Game of Life on a living 3D board. Rules in a Web Worker, the step in WebAssembly, decisions from DeepSeek Flash.",
+  "description": "Patru minți la o masă: o dezbatere în 3D, cu voci de la DeepSeek Flash și un kernel de ședință în WASM.",
   "license": "MIT",
   "scripts": {
-    "build:sim": "node tools/build-sim.mjs",
+    "build:kernel": "node tools/build-wasm.mjs",
     "build:wasm": "node tools/build-wasm.mjs",
+    "build:sim": "node tools/build-sim.mjs",
     "dev": "vite",
-    "build": "node tools/build-sim.mjs && vite build",
+    "build": "node tools/build-wasm.mjs && vite build",
     "preview": "vite preview",
     "record": "node tools/record.mjs",
-    "test": "node tools/build-sim.mjs && node tools/test-sim.mjs",
-    "test:roundtable": "node tools/build-wasm.mjs && node tools/test-kernel.mjs"
+    "test": "node tools/build-wasm.mjs && node tools/test-kernel.mjs",
+    "test:life": "node tools/build-sim.mjs && node tools/test-sim.mjs"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
