@@ -6,7 +6,7 @@
     <title>life: patru minți la o masă</title>
     <meta
       name="description"
-      content="Patru oameni simpli dezbat o întrebare la o masă rotundă și încheie cu o concluzie. Vorbesc în română, cu replici generate de DeepSeek Flash."
+      content="Patru oameni simpli dezbat o întrebare la o masă rotundă și încheie cu o concluzie. Conversația înregistrată vine de la DeepSeek Flash, în română. Live poate folosi DeepSeek Flash sau Gemma 3 local, în browser."
     />
     <meta name="theme-color" content="#0b0908" />
     <meta name="color-scheme" content="dark" />
@@ -31,7 +31,7 @@
           <h1>Patru oameni.<br />O întrebare.<br /><em>O concluzie.</em></h1>
           <p class="lede">
             Patru personaje cu temperamente diferite dezbat subiectul ales, iar moderatorul
-            încheie cu o concluzie. Replicile vin de la DeepSeek Flash și sunt în română.
+            încheie cu o concluzie. Înregistrarea vine de la DeepSeek Flash și este în română. Live poate folosi DeepSeek Flash sau un model Gemma 3 local, în browser.
           </p>
         </section>
 
@@ -63,11 +63,18 @@
               id="live-topic"
               type="text"
               maxlength="300"
-              placeholder="Despre ce să vorbească?"
+              placeholder="What should the four minds discuss?"
               autocomplete="off"
             />
           </label>
           <div class="live-row">
+            <label class="field small">
+              <span>Motor</span>
+              <select id="live-engine">
+                <option value="local">Local Gemma 3 1B (English)</option>
+                <option value="deepseek">DeepSeek Flash</option>
+              </select>
+            </label>
             <label class="field small">
               <span>Runde</span>
               <select id="live-rounds">
@@ -80,11 +87,12 @@
               <strong>160 tokeni / replică</strong>
             </div>
           </div>
+          <progress id="live-progress" max="1" value="0" hidden></progress>
           <div class="button-row">
             <button id="live-start" class="btn primary" type="button">Începe discuția</button>
             <button id="key-btn" class="btn" type="button" hidden>Cheie DeepSeek</button>
           </div>
-          <p class="status" id="live-status" role="status">Discuția live folosește DeepSeek Flash.</p>
+          <p class="status" id="live-status" role="status">Alege motorul pentru discuția live.</p>
         </section>
 
         <section class="transcript-section">

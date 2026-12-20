@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Patru minți la o masă: o dezbatere în 3D, cu voci de la DeepSeek Flash și un kernel de ședință în WASM.",
+  "description": "Patru minți la o masă: o dezbatere în 3D, cu DeepSeek Flash ori Gemma 3 local în browser și un kernel de ședință în WASM.",
   "license": "MIT",
   "scripts": {
     "build:kernel": "node tools/build-wasm.mjs",
@@ -20,6 +20,7 @@
     "@fontsource-variable/instrument-sans": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/instrument-serif": "^5.3.1",
+    "@mlc-ai/web-llm": "^0.2.89",
     "three": "^0.187.0"
   },
   "devDependencies": {

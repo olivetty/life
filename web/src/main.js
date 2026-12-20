@@ -27,6 +27,8 @@ const restartBtn = $("restart");
 const recordedStatusEl = $("recorded-status");
 const liveTopicEl = $("live-topic");
 const liveRoundsEl = $("live-rounds");
+const liveEngineEl = $("live-engine");
+const liveProgressEl = $("live-progress");
 const liveStartBtn = $("live-start");
 const keyBtn = $("key-btn");
 const liveStatusEl = $("live-status");
@@ -43,7 +45,41 @@ const PROXY_URL = new URL("/api/chat", location.origin).href;
 const DIRECT_URL = "https://api.deepseek.com/chat/completions";
 const KEY_STORAGE = "life.deepseek.key";
 const MAX_TOKENS = 160;
+const LOCAL_MODEL_ID = "gemma3-1b-it-q4f16_1-MLC";
+const LOCAL_MODEL_LABEL = "Gemma 3 1B";
+const LOCAL_TOPIC_DEFAULT = "What would make a city better?";
+const LOCAL_TOPIC_PLACEHOLDER = "What should the four minds discuss?";
+const hasWebGPU = typeof navigator !== "undefined" && Boolean(navigator.gpu);
 const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const ENGLISH_ROLES = {
+  Sceptica: "Skeptic",
+  Constructorul: "Builder",
+  Umanista: "Humanist",
+  Moderatorul: "Moderator",
+};
+
+// The local Gemma model is much more coherent in English and with short
+// instructions. The wasm kernel still owns the schedule and the roles; only the
+// wording and language of the local prompt change. DeepSeek keeps the longer
+// Romanian kernel prompts.
+const LOCAL_SYSTEM = [
+  "You are Vera, the skeptic. Ask for evidence and name the missing assumption. Reply in English, short and natural, no markdown.",
+  "You are Milo, the builder. Propose concrete mechanisms and costs. Reply in English, short and natural, no markdown.",
+  "You are Sana, the humanist. Ask who wins, who pays and what is lost. Reply in English, short and natural, no markdown.",
+  "You are Orin, the moderator. Keep the discussion on the topic and end with a conclusion. Do not take sides. Reply in English, short and natural, no labels, no markdown.",
+];
+
+const LOCAL_DIRECTIVES = {
+  opening:
+    "Open the meeting in two short sentences: state the question and ask each person for their first opinion. Do not answer the question yourself.",
+  first_take: "State your position in one sentence and give one concrete reason.",
+  debate: "Respond to someone else's strongest point and add one new idea. Do not repeat yourself.",
+  interjection: "Name the real disagreement in one or two sentences. Do not take sides.",
+  closing_case: "Give one concrete proposal and its main risk, in two sentences.",
+  closing:
+    "Close with exactly three short lines: Strongest point: ..., Sharpest disagreement: ..., Open question: ...",
+};
 
 const allTurns = demo.turns;
 let kernel = null;
@@ -58,6 +94,7 @@ try {
 let stage = {
   showBubble() {},
   clearBubbles() {},
+  setRoles() {},
 };
 try {
   stage = createStage({ canvas, stageEl, manifest: demo.agents });
@@ -104,6 +141,22 @@ function makeTurnElement({ id, name, role, label, text, tokens, classes = [] }) 
 function tokensLabel(completionTokens, maxTokens) {
   const max = maxTokens ?? MAX_TOKENS;
   return completionTokens != null ? `${completionTokens} / ${max}` : `${max} tokeni`;
+}
+
+function englishLabel(label) {
+  if (label === "Deschidere") return "Opening";
+  if (label === "Închidere") return "Closing";
+  if (label === "Intervenția moderatorului") return "Chair interjection";
+  const match = label.match(/^Runda (\d+) din (\d+)$/);
+  return match ? `Round ${match[1]} of ${match[2]}` : label;
+}
+
+function localizeMeta(meta) {
+  return {
+    ...meta,
+    role: ENGLISH_ROLES[meta.role] ?? meta.role,
+    label: englishLabel(meta.label),
+  };
 }
 
 function scrollToItem(item) {
@@ -285,9 +338,24 @@ let currentLiveItem = null;
 let dialogueWorker = null;
 let pendingChat = null;
 let keyDialogCallback = null;
+let localEngine = null;
+let localWorker = null;
+let liveLoading = false;
+let liveHistory = [];
 
 function updateLiveStatus() {
-  if (liveRunning) return;
+  if (liveRunning || liveLoading) return;
+  if (liveEngineEl.value === "local") {
+    keyBtn.hidden = true;
+    if (!hasWebGPU) {
+      liveStatusEl.textContent = "WebGPU nu este disponibil în acest browser. Alege DeepSeek Flash sau înregistrarea.";
+    } else if (localEngine) {
+      liveStatusEl.textContent = `Local ${LOCAL_MODEL_LABEL} (English) este încărcat și gata.`;
+    } else {
+      liveStatusEl.textContent = `Local ${LOCAL_MODEL_LABEL} (English, WebGPU). Modelul se descarcă la prima pornire.`;
+    }
+    return;
+  }
   if (apiMode === "proxy") {
     keyBtn.hidden = true;
     liveStatusEl.textContent = "DeepSeek Flash este conectat prin serverul local.";
@@ -349,10 +417,98 @@ function askDialogue(body, requestId) {
   });
 }
 
+function buildLocalPrompt(turn, topic) {
+  const meta = turn.meta;
+  const recent =
+    liveHistory.length > 0
+      ? liveHistory
+          .slice(-8)
+          .map((line) => `${line.name}: ${line.text}`)
+          .join("\n")
+      : "(nobody has spoken yet)";
+  const system = LOCAL_SYSTEM[turn.speaker] ?? LOCAL_SYSTEM[0];
+  const directive = LOCAL_DIRECTIVES[meta.kind] ?? "Reply to the topic.";
+  return {
+    messages: [
+      { role: "system", content: system },
+      {
+        role: "user",
+        content: `Topic: ${topic}\n\nConversation so far:\n${recent}\n\nIt is ${meta.name}'s turn. ${directive}\nReply in English, in at most 2 short sentences. Do not show your reasoning. Do not use markdown.`,
+      },
+    ],
+    temperature: turn.speaker === 3 ? 0.45 : 0.5,
+    max_tokens: MAX_TOKENS,
+  };
+}
+
+async function ensureLocalEngine() {
+  if (localEngine) return localEngine;
+  if (!hasWebGPU) throw new Error("WebGPU nu este disponibil în acest browser.");
+  liveProgressEl.hidden = false;
+  liveProgressEl.value = 0;
+  liveStatusEl.textContent = `Se pregătește ${LOCAL_MODEL_LABEL} local...`;
+  const { CreateWebWorkerMLCEngine } = await import("@mlc-ai/web-llm");
+  const worker = new Worker(new URL("./webllm.worker.js", import.meta.url), { type: "module" });
+  localWorker = worker;
+  try {
+    const engine = await CreateWebWorkerMLCEngine(worker, LOCAL_MODEL_ID, {
+      initProgressCallback: (progress) => {
+        if (typeof progress.progress === "number") {
+          liveProgressEl.value = Math.max(0, Math.min(1, progress.progress));
+        }
+        if (progress.text) {
+          liveStatusEl.textContent = `Model local: ${progress.text}`;
+        }
+      },
+    });
+    localEngine = engine;
+    liveProgressEl.value = 1;
+    return engine;
+  } catch (error) {
+    worker.terminate();
+    if (localWorker === worker) localWorker = null;
+    liveProgressEl.hidden = true;
+    throw error;
+  }
+}
+
+async function askLocal(body) {
+  const engine = await ensureLocalEngine();
+  const request = {
+    messages: body.messages,
+    temperature: body.temperature,
+    max_tokens: body.max_tokens,
+    stream: false,
+  };
+  // The thinking toggle is documented for Qwen3 and MiniCPM5. Gemma does not
+  // consume it, so leave it out there.
+  if (LOCAL_MODEL_ID.startsWith("Qwen3") || LOCAL_MODEL_ID.startsWith("MiniCPM5")) {
+    request.extra_body = { enable_thinking: false };
+  }
+  const completion = await engine.chat.completions.create(request);
+  let content = completion.choices?.[0]?.message?.content ?? "";
+  content = content.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, "");
+  return { text: content, usage: completion.usage ?? null };
+}
+
+function setLiveLoading(loading) {
+  liveLoading = loading;
+  liveProgressEl.hidden = !loading;
+  liveStartBtn.disabled = loading;
+  liveStartBtn.textContent = loading ? "Se încarcă modelul..." : "Începe discuția";
+  liveTopicEl.disabled = loading;
+  liveRoundsEl.disabled = loading;
+  liveEngineEl.disabled = loading;
+  keyBtn.disabled = loading;
+  modeRecordedBtn.disabled = loading;
+  modeLiveBtn.disabled = loading;
+}
+
 function setLiveControlsRunning(running) {
   liveStartBtn.textContent = running ? "Oprește discuția" : "Începe discuția";
   liveTopicEl.disabled = running;
   liveRoundsEl.disabled = running;
+  liveEngineEl.disabled = running;
   keyBtn.disabled = running;
   modeRecordedBtn.disabled = running;
   modeLiveBtn.disabled = running;
@@ -427,6 +583,13 @@ function stopLive() {
   const pending = pendingChat;
   pendingChat = null;
   if (pending) pending.reject(new Error("Discuția a fost oprită."));
+  if (localEngine && typeof localEngine.interruptGenerate === "function") {
+    try {
+      localEngine.interruptGenerate();
+    } catch {
+      // nothing to interrupt
+    }
+  }
   clearDialogueWorker();
   markLiveInterrupted();
   currentLiveItem = null;
@@ -449,7 +612,29 @@ async function startLive() {
     liveTopicEl.focus();
     return;
   }
-  if (apiMode === "byok" && !apiKey) {
+  const engineKind = liveEngineEl.value;
+  const useLocal = engineKind === "local";
+  const engineLabel = useLocal ? `${LOCAL_MODEL_LABEL} local` : "DeepSeek";
+
+  if (useLocal) {
+    if (!hasWebGPU) {
+      liveStatusEl.textContent = "WebGPU nu este disponibil în acest browser. Alege DeepSeek Flash.";
+      return;
+    }
+    if (!localEngine) {
+      setLiveLoading(true);
+      try {
+        await ensureLocalEngine();
+      } catch (error) {
+        setLiveLoading(false);
+        liveProgressEl.hidden = true;
+        liveStatusEl.textContent = `${LOCAL_MODEL_LABEL} local nu a putut fi încărcat: ${error instanceof Error ? error.message : String(error)}`;
+        return;
+      }
+      setLiveLoading(false);
+      liveProgressEl.hidden = true;
+    }
+  } else if (apiMode === "byok" && !apiKey) {
     openKeyDialog(() => startLive());
     return;
   }
@@ -467,6 +652,7 @@ async function startLive() {
   stage.clearBubbles();
   transcriptEl.replaceChildren();
   liveItems = [];
+  liveHistory = [];
   transcriptCountEl.textContent = plural(0);
   stageTopicTextEl.textContent = topic;
 
@@ -474,15 +660,16 @@ async function startLive() {
   const runId = liveRunId;
   liveRunning = true;
   setLiveControlsRunning(true);
-  createDialogueWorker();
-  liveStatusEl.textContent = "DeepSeek Flash se pregătește...";
+  clearDialogueWorker();
+  if (!useLocal) createDialogueWorker();
+  liveStatusEl.textContent = useLocal ? `${LOCAL_MODEL_LABEL} local se pregătește...` : "DeepSeek Flash se pregătește...";
 
   try {
     while (liveRunning && runId === liveRunId) {
       const turn = kernel.nextTurn();
       if (turn === null) break;
       const meta = turn.meta;
-      const item = addLiveTurn(meta);
+      const item = addLiveTurn(useLocal ? localizeMeta(meta) : meta);
       currentLiveItem = item;
       stage.showBubble(turn.speaker, "…");
       srStatusEl.textContent = `${meta.name} se gândește.`;
@@ -490,7 +677,8 @@ async function startLive() {
 
       let reply;
       try {
-        reply = await askDialogue(turn.prompt, meta.turn);
+        const requestBody = useLocal ? buildLocalPrompt(turn, topic) : turn.prompt;
+        reply = useLocal ? await askLocal(requestBody) : await askDialogue(requestBody, meta.turn);
       } catch (error) {
         if (runId !== liveRunId) return;
         throw error;
@@ -498,8 +686,9 @@ async function startLive() {
       if (!liveRunning || runId !== liveRunId) return;
 
       const text = cleanCopy(reply.text).trim();
-      if (!text) throw new Error("DeepSeek a răspuns fără text.");
+      if (!text) throw new Error(`${engineLabel} a răspuns fără text.`);
       kernel.addMessage(turn.speaker, text);
+      liveHistory.push({ name: meta.name, text });
       stage.showBubble(turn.speaker, text);
       finishLiveTurn(item, text, reply.usage, meta);
       currentLiveItem = null;
@@ -515,12 +704,29 @@ async function startLive() {
     if (runId !== liveRunId) return;
     liveRunning = false;
     markLiveInterrupted();
-    finishLiveRun(`DeepSeek nu a putut răspunde: ${error instanceof Error ? error.message : String(error)}`);
+    finishLiveRun(`${engineLabel} nu a putut răspunde: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
 // ---------------------------------------------------------------------------
 // Mode switching
+
+function stageRoles(localEnglish) {
+  return demo.agents.map((agent) => (localEnglish ? ENGLISH_ROLES[agent.role] ?? agent.role : agent.role));
+}
+
+function applyLanguageUi() {
+  const local = liveEngineEl.value === "local";
+  liveTopicEl.placeholder = local ? LOCAL_TOPIC_PLACEHOLDER : "Despre ce să vorbească?";
+  if (local && !liveTopicEl.value.trim()) {
+    liveTopicEl.value = LOCAL_TOPIC_DEFAULT;
+  }
+  stage.setRoles(stageRoles(local && mode === "live"));
+  if (mode === "live" && !liveRunning) {
+    stageTopicTextEl.textContent =
+      liveTopicEl.value.trim() || (local ? LOCAL_TOPIC_PLACEHOLDER : "Alege un subiect pentru masă.");
+  }
+}
 
 function setMode(nextMode) {
   if (nextMode === mode) return;
@@ -543,13 +749,13 @@ function setMode(nextMode) {
     liveItems = [];
     transcriptCountEl.textContent = plural(0);
     stage.clearBubbles();
-    stageTopicTextEl.textContent = liveTopicEl.value.trim() || "Alege un subiect pentru masă.";
     updateLiveStatus();
   } else {
     stageTopicTextEl.textContent = demo.topic;
     buildRecordedTranscript();
     startRecorded(!prefersReducedMotion);
   }
+  applyLanguageUi();
 }
 
 // ---------------------------------------------------------------------------
@@ -566,13 +772,20 @@ restartBtn.addEventListener("click", () => {
 modeRecordedBtn.addEventListener("click", () => setMode("recorded"));
 modeLiveBtn.addEventListener("click", () => setMode("live"));
 liveStartBtn.addEventListener("click", () => {
+  if (liveLoading) return;
   if (liveRunning) stopLive();
   else startLive();
+});
+liveEngineEl.addEventListener("change", () => {
+  applyLanguageUi();
+  updateLiveStatus();
 });
 keyBtn.addEventListener("click", () => openKeyDialog(null));
 liveTopicEl.addEventListener("input", () => {
   if (mode === "live" && !liveRunning) {
-    stageTopicTextEl.textContent = liveTopicEl.value.trim() || "Alege un subiect pentru masă.";
+    stageTopicTextEl.textContent =
+      liveTopicEl.value.trim() ||
+      (liveEngineEl.value === "local" ? LOCAL_TOPIC_PLACEHOLDER : "Alege un subiect pentru masă.");
   }
 });
 liveTopicEl.addEventListener("keydown", (event) => {
@@ -617,7 +830,20 @@ window.addEventListener("keydown", (event) => {
   }
 });
 
+// Pick the local engine when WebGPU exists; otherwise fall back to DeepSeek.
+if (hasWebGPU) {
+  liveEngineEl.value = "local";
+} else {
+  const localOption = liveEngineEl.querySelector('option[value="local"]');
+  if (localOption) {
+    localOption.disabled = true;
+    localOption.textContent = `Local ${LOCAL_MODEL_LABEL} (fără WebGPU)`;
+  }
+  liveEngineEl.value = "deepseek";
+}
+
 // Start with the recorded conversation.
+applyLanguageUi();
 updateLiveStatus();
 buildRecordedTranscript();
 stageTopicTextEl.textContent = demo.topic;

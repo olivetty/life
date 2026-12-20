@@ -414,6 +414,7 @@ export function createStage({ canvas, stageEl, manifest }) {
       accent,
       labelEl: el,
       bubbleEl: bubble,
+      roleEl: role,
       energy: 0,
       phase: index * 1.6,
     });
@@ -443,6 +444,16 @@ export function createStage({ canvas, stageEl, manifest }) {
     for (const person of people) {
       person.bubbleEl.hidden = true;
       person.labelEl.classList.remove("speaking");
+    }
+  }
+
+  function setRoles(roles) {
+    for (const person of people) {
+      const next = roles?.[person.id];
+      if (typeof next === "string") {
+        person.role = next;
+        person.roleEl.textContent = next;
+      }
     }
   }
 
@@ -509,5 +520,6 @@ export function createStage({ canvas, stageEl, manifest }) {
   return {
     showBubble,
     clearBubbles,
+    setRoles,
   };
 }

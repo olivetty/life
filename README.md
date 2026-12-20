@@ -8,7 +8,7 @@
 
 Patru oameni simpli stau la o masă rotundă și dezbat o întrebare în română. Fiecare are alt temperament, iar moderatorul deschide ședința, numește dezacordul real și încheie cu o concluzie. Îi vezi într-o cameră 3D curată, cu bule de dialog deasupra capului și transcrierea întreagă într-un panou alăturat.
 
-Poți urmări o conversație înregistrată fără nicio cheie sau poți porni una live pe subiectul tău. Replicile live vin de la DeepSeek Flash, cu un buget de 160 de tokeni pe răspuns. Ordinea, rolurile și prompturile sunt ținute de un kernel de ședință scris în Rust și compilat în WebAssembly.
+Poți urmări o conversație înregistrată fără nicio cheie sau poți porni una live pe subiectul tău. Live are două motoare: DeepSeek Flash, prin API, în română, sau Gemma 3 1B local, în browser, pe WebGPU, în engleză. Ordinea, rolurile și bugetul sunt ținute de un kernel de ședință scris în Rust și compilat în WebAssembly.
 
 ## Cele patru minți
 
@@ -24,19 +24,23 @@ Discuția înregistrată are ca subiect: **„Ar trebui ca agenții AI să poat�
 ## Cum funcționează
 
 ```text
-main thread                         wasm kernel                       dialogue worker
-Three.js, bule, butoane   <--prompt--  roluri, ordine, buget   --chat-->  DeepSeek Flash
-transcriere, cheie        --reply-->   prompturi, 160 tokeni     <--text--  un singur call
+main thread                         wasm kernel
+Three.js, bule, butoane   <--prompt--  roluri, ordine, buget, 160 tokeni
+transcriere, motor        --reply-->   prompturi, stare ședinței
+        |
+        +-- dialogue.worker.js  -> DeepSeek Flash (română, API sau BYOK)
+        +-- webllm.worker.js    -> Gemma 3 1B (engleză, WebGPU, local)
 ```
 
 - **Kernelul WASM** (`wasm/`) ține cele patru roluri, programul ședinței, transcriptul, bugetul și construiește mesajele pentru model. Nu cheamă modelul. Un apel `next_turn` dă vorbitorul, cererea JSON și metadatele; după răspuns, `add_message` adaugă replica în istoric.
 - **Scena 3D** (`web/src/scene.js`) este construită din primitive Three.js: o masă rotundă, scaune, o cameră caldă și patru oameni simpli, cu cap, păr, ochi și brațe sprijinite pe masă. Numele și bulele sunt noduri DOM lipite de punctele din scenă cu `CSS2DRenderer`.
-- **Main thread-ul** (`web/src/main.js`) redă conversația înregistrată, conduce sesiunea live, umple transcrierea și ține dialogul pentru cheie. Nu calculează prompturi și nu ține modelul.
-- **Workerul de dialog** (`web/src/dialogue.worker.js`) face un singur request la rând. În dezvoltare locală trece prin proxy-ul Vite, care ține cheia. Pe un host static vorbește direct cu `api.deepseek.com`, folosind cheia introdusă în pagină.
+- **Main thread-ul** (`web/src/main.js`) redă conversația înregistrată, conduce sesiunea live, alege motorul, umple transcrierea și ține dialogul pentru cheie. Pentru modul local rescrie promptul într-o formă scurtă, în engleză.
+- **Workerul DeepSeek** (`web/src/dialogue.worker.js`) face un singur request la rând. În dezvoltare locală trece prin proxy-ul Vite, care ține cheia. Pe un host static vorbește direct cu `api.deepseek.com`, folosind cheia introdusă în pagină.
+- **Workerul local** (`web/src/webllm.worker.js`) rulează WebLLM în afara firului principal. Un singur model Gemma 3 1B este încărcat o dată și joacă pe rând cele patru roluri, cu prompturi și istoric separate.
 
 ### Bugetul și prompturile
 
-Kernelul cere `max_tokens: 160` pentru fiecare replică și trimite `thinking: {"type":"disabled"}`. Astfel bugetul este pentru textul vizibil, nu pentru raționamentul intern al modelului. Fiecare replică are în prompt subiectul, lista de la masă, conversația de până acum, instrucțiunea pentru momentul ședinței și limita de tokeni. Cei patru trebuie să vorbească doar în română.
+Kernelul cere `max_tokens: 160` pentru fiecare replică și trimite `thinking: {"type":"disabled"}`. Astfel bugetul este pentru textul vizibil, nu pentru raționamentul intern al modelului. Fiecare replică are în prompt subiectul, lista de la masă, conversația de până acum, instrucțiunea pentru momentul ședinței și limita de tokeni. Pentru DeepSeek, prompturile și replica sunt în română. Pentru Gemma 3 local, promptul este mai scurt și în engleză, iar replica iese în engleză. Plafonul este o limită, nu o țintă: modelul local a produs replici de 20-40 de tokeni când răspunsul scurt era suficient.
 
 Conversația înregistrată din `web/src/data/demo-transcript-ro.json` a fost produsă de același kernel, cu DeepSeek Flash, prin `tools/record.mjs`. Ea se poate reda fără cheie și fără rețea.
 
@@ -44,9 +48,18 @@ Conversația înregistrată din `web/src/data/demo-transcript-ro.json` a fost pr
 
 - **Dezvoltare locală**: pornește Vite cu `DEEPSEEK_API_KEY` în environment. Un middleware mic din `vite.config.js` ține cheia și forwardează `/api/chat`. Browserul nu vede cheia.
 - **GitHub Pages**: nu există server. Pagina cere cheia DeepSeek în tab, o ține în `sessionStorage` și o trimite doar la `api.deepseek.com`. API-ul permite cereri din browser cu CORS.
-- **Fără cheie**: se poate urmări conversația înregistrată. Filă Live cere o cheie pentru a porni.
+- **Fără cheie**: se poate urmări conversația înregistrată. În Live, dacă browserul are WebGPU, poți folosi Gemma 3 local. Dacă nu, DeepSeek cere cheia în dialog.
 
 Cheia nu este în repo. Nu pune într-o pagină o cheie pe care nu o poți roti; dialogul este o comoditate pentru demo, nu o graniță de securitate.
+
+### Modul local (experimental)
+
+- Modelul este **Gemma 3 1B**, în varianta `q4f16` din lista WebLLM/MLC, rulat cu WebLLM 0.2.89 în WebGPU. Este un singur model, nu patru copii; cele patru personalități primesc system prompturi și istorice diferite.
+- La prima pornire se descarcă aproximativ 700 MB de imagini ale modelului, de la Hugging Face. Apoi browserul le ține în cache. Nu este nevoie de cheie.
+- Modelul are 4K context. De aceea modul local trimite doar ultimele 8 replici, nu tot transcriptul. Kernelul rămâne responsabil de ordine și de roluri.
+- Rolurile din scenă și din transcriere trec în engleză în modul local. Panoul rămâne în română. Este o alegere deliberată: Gemma 3 1B urmează mult mai bine instrucțiunile scurte în engleză și produce o română mult mai fragilă.
+- Calitatea este sub DeepSeek Flash. Am încercat și Qwen3.5-2B, Qwen3.5-4B și Gemma 4 E2B. Qwen3.5-2B a produs română incoerentă în dezbatere; Qwen3.5-4B a fost mai coerent, dar cu greșeli; Gemma 4 E2B a scris coerent, apoi s-a repetat și a umplut bugetul. Gemma 3 1B a fost cel mai stabil în engleză.
+- WebGPU este necesar. Fără el, opțiunea locală este dezactivată și rămân înregistrarea sau DeepSeek Flash cu cheie.
 
 ## Rulează
 
@@ -58,7 +71,7 @@ pnpm build:kernel               # construiește wasm/src -> web/public/kernel.wa
 DEEPSEEK_API_KEY=sk-... pnpm dev
 ```
 
-Deschide `http://127.0.0.1:5173`. Fără cheie în environment, pagina merge în continuare: redă conversația înregistrată, iar la Live îți cere cheia în dialog.
+Deschide `http://127.0.0.1:5173`. Fără cheie în environment, pagina merge în continuare: redă conversația înregistrată, iar în Live poți folosi Gemma 3 local dacă ai WebGPU. Fără WebGPU, Live îți cere cheia DeepSeek în dialog.
 
 Build de producție:
 
@@ -90,6 +103,7 @@ web/src/
   personas.js          culori, ten, păr, locuri la masă
   kernel-core.js       încărcarea kernelului în browser și Node
   dialogue.worker.js   un request la DeepSeek Flash
+  webllm.worker.js     handlerul WebLLM pentru Gemma 3 local
   data/demo-transcript-ro.json   conversația înregistrată
 web/index.html         panoul, transcrierea, dialogul cheie
 tools/
@@ -108,13 +122,15 @@ Prima variantă a proiectului a fost un Game of Life colorat, cu patru boți pe 
 
 - Personajele sunt construite din forme simple, cu animații mici. Nu sunt modele sculptate.
 - Replicile live sunt generate; pot conține greșeli sau formulări neîndemânatice.
-- Live are nevoie de o cheie DeepSeek. Fără cheie rămâne conversația înregistrată.
+- Live cu DeepSeek are nevoie de o cheie. Modul local nu are nevoie de cheie, dar cere WebGPU și descarcă aproximativ 700 MB.
+- Modul local Gemma 3 1B este experimental, vorbește engleză și are 4K context. Calitatea lui este sub DeepSeek Flash; modelele locale de 1-4B testate nu țin o dezbatere românească la același nivel.
 - Nu există cont, salvare sau istoric între vizite.
-- Bugetul de 160 de tokeni este pentru răspuns; prompturile sunt facturate separat de API.
+- Bugetul de 160 de tokeni este pentru răspuns; prompturile sunt facturate separat de API. La modelul local, timpul de generare ține loc de cost, iar plafonul poate fi redus pe tipuri de replică.
 
 ## Pași următori
 
-- Un provider local WebLLM/WebGPU ca alternativă fără cheie.
+- Un model local mai mare (7-9B) și o comparație sistematică a calității în română.
+- Separarea bugetelor pe tip de replică: vot scurt, argument, sinteză.
 - Gestică mai clară și o cameră care urmărește vorbitorul.
 - Memorie separată pentru fiecare personaj.
 - Export al transcrierii și subiecte salvate.
@@ -124,6 +140,8 @@ Prima variantă a proiectului a fost un Game of Life colorat, cu patru boți pe 
 
 - [Three.js](https://threejs.org/) pentru scenă.
 - [DeepSeek](https://www.deepseek.com/) pentru Flash API.
+- [WebLLM](https://github.com/mlc-ai/web-llm) și MLC pentru inferența locală.
+- [Gemma 3 1B](https://huggingface.co/google/gemma-3-1b-it) de la Google, folosit în modul local.
 - Instrument Serif, Instrument Sans și IBM Plex Mono prin [Fontsource](https://fontsource.org/).
 - John Conway pentru Game of Life, experimentul din prima variantă.
 
